@@ -1,0 +1,199 @@
+# Architecture
+
+protondrive-client is an unofficial GNOME client for Proton Drive. It has two parts:
+
+- an **explorer UI** that looks and behaves like a stripped-down GNOME Files, through
+  which all changes to Drive are made;
+- a **read-only local mirror** of selected Drive folders, so the Files app and other
+  applications' Open dialogs can reach Drive files as ordinary local files.
+
+Both are built on Proton's official `proton-drive` CLI, which is bundled with the app.
+
+```
+ ┌──────────────────────────┐      D-Bus (session bus)      ┌─────────────────────────────────────┐
+ │  protondrive-client (UI) │ ◄───────────────────────────► │  protondrive-syncd (user service)   │
+ │  GTK4 / libadwaita       │   method calls + signals      │                                     │
+ │  • browser, DnD, ops     │                               │  ┌───────────┐  ┌────────────────┐  │
+ │  • transfer indicator    │                               │  │ Job queue │  │ Mirror engine  │  │
+ │  • open/edit round-trip  │                               │  └─────┬─────┘  └───────┬────────┘  │
+ └────────────┬─────────────┘                               │        ▼                ▼           │
+              │ read-only file URIs                         │  ┌──────────────────────────────┐   │
+              ▼                                             │  │ Metadata cache (SQLite)      │   │
+     ~/ProtonDrive  (read-only mirror) ◄── writes ──────────│  └──────────────────────────────┘   │
+       ▲         ▲                                          │  ┌──────────────────────────────┐   │
+   Files app   other apps' Open dialogs                     │  │ DriveBackend interface       │   │
+                                                            │  │  └ ProtonCliBackend ─────────┼───┼──► proton-drive CLI ──► Proton
+                                                            │  └──────────────────────────────┘   │   (bundled; session kept
+                                                            └─────────────────────────────────────┘    in the GNOME Keyring)
+```
+
+Rejected alternatives: a FUSE/virtual-filesystem mount (CLI latency of seconds per call
+makes `stat`/`readdir` unusable and risks freezing other apps) and two-way folder sync
+(conflict handling and local change detection are the hardest parts of a sync engine;
+writes go through the UI instead, where errors and conflicts can be shown).
+
+Identifiers: app ID and D-Bus bus name `io.github.protondriveclient.ProtonDriveClient`,
+object path `/io/github/protondriveclient/ProtonDriveClient`.
+
+## Package layout
+
+| Package | Contents |
+|---|---|
+| `protondrive_client.core` | Backend interface, CLI wrapper, job queue, metadata cache, config. |
+| `protondrive_client.service` | `protondrive-syncd`: D-Bus API, status, notifications. |
+| `protondrive_client.mirror` | Read-only mirror engine. |
+| `protondrive_client.ui` | `protondrive-client`: the GTK4/libadwaita window. |
+
+## 1. Core library
+
+### Backend interface
+
+`DriveBackend` is an abstract interface: list, info, size, download, upload, mkdir, rename,
+move, trash, restore, delete, empty trash, sign-in status. Nothing outside this layer knows a
+CLI exists, so a different engine can replace it (see *Contingency* below).
+
+- `ProtonCliBackend` drives the CLI. It must handle these CLI behaviours (details in
+  [CLI-NOTES.md](CLI-NOTES.md)):
+  - items are addressed by **path** (`/my-files/a/b`), with `/` inside names escaped as `\/`;
+  - errors are plain text on stderr with exit code 1; crashes print stack traces to stdout,
+    so any non-JSON stdout counts as a crash; errors are classified by matching known messages;
+  - a conflict strategy is **always** passed and stdin is closed, so the CLI never waits on
+    a prompt;
+  - uploads report only counts, so the destination folder is re-listed to learn the new ID;
+  - progress is only printed to a terminal, so transfers run in a pseudo-terminal and the
+    `NN.NN% name` lines are parsed; all other calls use plain pipes with `--json`;
+  - the CLI version is checked at startup, with a warning if its JSON looks unfamiliar.
+- `FakeBackend` is an in-memory drive for tests.
+
+CLI location, in order: `PDC_CLI` environment variable (development), then the bundled
+`/usr/lib/protondrive-client/proton-drive`.
+
+### Job queue
+
+- A pool of up to **3** concurrent CLI processes. Starts are spaced at least **1 s** apart,
+  because simultaneous starts crash on the CLI's internal database lock; a lock crash is
+  retried automatically.
+- Four priorities: **browsing > file operations > transfers > background sync**, so browsing
+  never waits behind a large transfer.
+- Cancelling terminates the CLI process. Retries use backoff.
+
+### Metadata cache
+
+SQLite in `~/.cache/protondrive-client/` (directory mode 0700): files and folders with ID,
+parent, name, type, size, times, revision ID, last seen, and when each folder was last
+listed. Lookups by ID or path. The UI draws from the cache immediately and refreshes in the
+background ("stale while revalidate").
+
+### Config and logging
+
+`~/.config/protondrive-client/config.toml`. Logs go to the systemd journal and never contain
+file contents, tokens or account email addresses; file names in logs can be turned off.
+
+## 2. Background service: `protondrive-syncd`
+
+A systemd user service, also started on demand through D-Bus activation. It is the **only**
+process that runs the CLI and writes the cache. Transfers continue after the window is
+closed, and notifications come from one place.
+
+**D-Bus API**
+
+- Methods: `List`, `Refresh`, `Upload`, `Download`, `Mkdir`, `Rename`, `Move`, `Trash`,
+  `Restore`, `Delete`, `EmptyTrash`, `OpenForEdit`, `CancelJob`, `SyncNow`, `GetStatus`.
+- Signals: `JobProgress`, `JobFinished`, `NodesChanged`, `StatusChanged`
+  (online / offline / needs sign-in / syncing).
+
+**Sign-in** runs the CLI's browser-based `auth login`. The app never sees credentials;
+the CLI keeps its session in the GNOME Keyring.
+
+### Mirror engine (read-only, Drive → local)
+
+The CLI has no recursive listing and no change feed, folder modification times do not change
+when their contents change, and each call costs a few seconds. A full walk therefore costs
+roughly 4 s per folder, so checks are tiered:
+
+| Kind of change | Detection | Delay |
+|---|---|---|
+| Made through protondrive-client | Known directly | Immediate |
+| Files added, deleted or resized elsewhere | `fs size` per mirrored folder every 5 min; a change in total size or item count triggers a full check of that folder | ≤ 5 min |
+| Renames, moves, same-size edits elsewhere | Parallel full walk on startup, on *Sync now* and every 2 h | ≤ 2 h |
+
+- **Scope:** user-selected Drive folders mirrored into `~/ProtonDrive` (configurable). The
+  settings page shows an estimated check time for the selection.
+- **First fill:** one recursive download per mirrored folder into a staging area, then
+  moved into place; the walk records revisions.
+- **Updates:** changes are matched by ID and revision, so a remote rename becomes a local
+  rename. Files download into a staging area on the same filesystem and are renamed into
+  place (never half-written). Modification times are set from Drive metadata, because the
+  CLI does not preserve them.
+- **Read-only:** files 0444, folders 0555. A locally modified file is restored on the next
+  check, with a notification pointing to *Edit in protondrive-client*. Nothing is ever
+  uploaded from the mirror.
+- Free-space check before large downloads; a Files sidebar bookmark on first run.
+
+### Open/edit round-trip
+
+`OpenForEdit` downloads the file to `~/.cache/protondrive-client/edit/<id>/<name>`, records
+its revision, opens it in the default app and watches for saves. A few seconds after the last
+save it uploads a new revision. If the Drive revision changed meanwhile, the save is uploaded
+as `name (conflicted copy <date>)` and the user is notified. Idle edit copies are cleaned up.
+
+## 3. UI: `protondrive-client`
+
+Goal: look and behave like a stripped-down GNOME Files; the purple accent tells them apart.
+
+- **Sidebar:** My files, Shared with me, Trash.
+- **Header bar:** back/forward, path bar (`Ctrl+L` to type a path), search, list/grid toggle,
+  main menu.
+- **Content:** grid by default, list as alternative, filter by typing; Files' keyboard
+  shortcuts (`F2`, `Delete`, `Ctrl+Shift+N`, `Alt+←/→`) and context-menu wording.
+- **States:** GNOME status pages for empty folder, offline, signed out, first run; a slim
+  "sign in again" bar so the cache can still be browsed.
+- **Speed:** cached folders open instantly with a spinner in the path bar while refreshing;
+  subfolders of the open folder are fetched in the background at low priority.
+- **Drag in** uploads, including onto a folder row. **Drag out** uses the mirror copy when
+  there is one; otherwise it downloads to a temp folder first, with *Download to…* as the
+  fallback.
+- **Transfers:** one small progress ring in the header bar, present only while something is
+  running. It opens a compact popover with one line per transfer (name, thin progress bar,
+  cancel). Errors turn the ring into a warning icon with Retry in the popover. Completion
+  shows a short message at the bottom of the window. Zero space when idle.
+- **Colour:** Proton brand purple (≈ #6D4AFF, to be verified) as the libadwaita accent:
+  selection, sidebar, suggested buttons, progress, focus rings. Purple folder icons; optional
+  subtle header tint; a lighter shade in dark mode.
+- **Branding:** an original purple icon, not Proton's logo. The About dialog states that this
+  is an unofficial client.
+
+## 4. Packaging
+
+A `.deb` built with debhelper and dh-python.
+
+- Depends: `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1`, `python3 (>= 3.12)`.
+- Ships: `/usr/bin/protondrive-client`, `/usr/bin/protondrive-syncd`, desktop file, icons,
+  AppStream metainfo, systemd user unit, D-Bus service file, and the **bundled CLI** at
+  `/usr/lib/protondrive-client/proton-drive` with Proton's MIT license notice.
+- The CLI binary is pinned by version and SHA-256 in `vendor/`; the build refuses a mismatch.
+- No maintainer scripts touch user sessions; the service starts on demand.
+
+## 5. Security and privacy
+
+- No credentials are handled by the app.
+- Cache and edit directories are 0700.
+- The mirror holds **decrypted** copies of files on local disk; full-disk or home-directory
+  encryption is recommended.
+- Logs never contain file contents, tokens or account email addresses.
+
+## 6. Testing
+
+- Unit tests of core and mirror logic against `FakeBackend`, with saved CLI output samples
+  (personal data removed) in `tests/fixtures/`.
+- Opt-in integration tests (`make test-integration`, `PDC_INTEGRATION=1`) against a real
+  account, confined to a dedicated test folder that is deleted afterwards.
+- D-Bus smoke tests; manual UI checklist.
+
+## Contingency: SDK-based engine
+
+If the CLI proves too slow in practice, breaks repeatedly across updates, or real-time mirror
+updates become a requirement, a long-running helper using Proton's Drive SDK directly would be
+added as a second `DriveBackend`. Sign-in uses Proton's browser callback; the helper keeps the
+session alive, unlocks keys from the callback payload, and subscribes to tree events. Nothing
+above the backend interface changes.

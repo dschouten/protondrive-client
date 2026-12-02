@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# The bundled CLI binary (~97 MB) is not committed; its version and checksum are.
+vendor/proton-drive
+
+# Debian build output
+debian/.debhelper/
+debian/protondrive-client/
+debian/files
+debian/*.substvars
+debian/*.log

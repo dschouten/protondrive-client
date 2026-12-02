@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "protondrive-client"
+version = "0.1.0.dev0"
+description = "Unofficial GNOME client for Proton Drive, built on the official proton-drive CLI"
+readme = "README.md"
+requires-python = ">=3.12"
+# PyGObject (GTK4/libadwaita) comes from the system packages
+# (python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1), not from PyPI.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+protondrive-client = "protondrive_client.ui.main:main"
+protondrive-syncd = "protondrive_client.service.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+filterwarnings = [
+    # Emitted by the system PyGObject on import; not our code.
+    "ignore::DeprecationWarning:gi.overrides",
+]
+markers = [
+    "integration: talks to a real Proton Drive account (opt-in: PDC_INTEGRATION=1)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
