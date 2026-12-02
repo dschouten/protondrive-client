@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from .backend import (
     DriveBackend,
     ProgressCallback,
 )
-from .errors import CliCrash, DriveError, LockBusy, TransferFailed, classify
+from .errors import CliCrash, DriveError, LockBusy, TransferFailed, UnexpectedOutput, classify
 from .models import Node, SizeInfo, TransferResult
 from .progress import ProgressParser, parse_transfer_summary
 from .runner import CliOutput, ReplWorker, SpawnGate, find_cli, run_oneshot
@@ -27,6 +28,14 @@ log = logging.getLogger(__name__)
 
 #: Upload/download JSON summaries are a single object on the last JSON line(s).
 _TRANSFER_TIMEOUT = None  # transfers may legitimately take hours
+
+
+def _node(d: Any) -> Node:
+    """Node from CLI JSON, turning shape surprises into a clear error."""
+    try:
+        return Node.from_cli(d)
+    except (KeyError, TypeError, AttributeError, ValueError) as e:
+        raise UnexpectedOutput(detail=f"unexpected node data: {e!r}") from e
 
 
 def _parse_json(text: str) -> Any:
@@ -67,13 +76,22 @@ class ProtonCliBackend(DriveBackend):
 
     # ------------------------------------------------------------------ plumbing
 
+    @staticmethod
+    def _argv(args: Sequence[str]) -> list[str]:
+        """``group command positionals…`` -> ``group command --json -- positionals…``.
+
+        ``--`` ends option parsing, so names starting with ``-`` (``-x``, ``--help``) are
+        taken literally instead of as options.
+        """
+        return [*args[:2], "--json", "--", *args[2:]]
+
     async def _repl(self, *args: str, retries: int = 1) -> Any:
         """Run a metadata command on an idle REPL worker and return parsed JSON."""
         worker = await self._idle.get()
         try:
             for attempt in range(retries + 1):
                 try:
-                    out = await worker.run([*args, "--json"], timeout=self.command_timeout)
+                    out = await worker.run(self._argv(args), timeout=self.command_timeout)
                 except (CliCrash, LockBusy) as e:
                     # The worker died; a fresh one is started on the next attempt.
                     if attempt < retries:
@@ -96,9 +114,7 @@ class ProtonCliBackend(DriveBackend):
         raise classify(out.returncode, out.stdout, out.stderr)
 
     async def _oneshot_json(self, *args: str) -> Any:
-        out = await run_oneshot(
-            self.cli, [*args, "--json"], self.gate, timeout=self.command_timeout
-        )
+        out = await run_oneshot(self.cli, self._argv(args), self.gate, timeout=self.command_timeout)
         if out.returncode == 0:
             try:
                 return _parse_json(out.stdout) if out.stdout.strip() else None
@@ -115,17 +131,27 @@ class ProtonCliBackend(DriveBackend):
 
     # ------------------------------------------------------------------ metadata
 
+    def pinned_version(self) -> str | None:
+        """The CLI version this build was tested with (shipped next to the binary)."""
+        f = self.cli.parent / "proton-drive.version"
+        try:
+            return f.read_text().strip() or None
+        except OSError:
+            return None
+
     async def version(self) -> str:
         out = await run_oneshot(self.cli, ["version"], self.gate, timeout=30)
         return out.stdout.splitlines()[0].strip() if out.stdout else ""
 
     async def list(self, path: str) -> list[Node]:
         data = await self._repl("filesystem", "list", path)
-        nodes = [Node.from_cli(d) for d in (data or []) if "uid" in d]
+        if data is not None and not isinstance(data, list):
+            raise UnexpectedOutput(detail=f"list returned {type(data).__name__}")
+        nodes = [_node(d) for d in (data or []) if isinstance(d, dict) and "uid" in d]
         return self._with_locations(nodes, path)
 
     async def info(self, path: str) -> Node:
-        node = Node.from_cli(await self._repl("filesystem", "info", path))
+        node = _node(await self._repl("filesystem", "info", path))
         section = P.section_of(path)
         node.location = (
             path
@@ -152,7 +178,7 @@ class ProtonCliBackend(DriveBackend):
         return self._with_locations([node], parent)[0]
 
     async def rename(self, path: str, new_name: str) -> Node:
-        node = Node.from_cli(await self._repl("filesystem", "rename", path, new_name, retries=0))
+        node = _node(await self._repl("filesystem", "rename", path, new_name, retries=0))
         return self._with_locations([node], path)[0]
 
     async def move(self, paths: Sequence[str], target_parent: str) -> None:
@@ -240,7 +266,8 @@ class ProtonCliBackend(DriveBackend):
             file_strategy,
             "-d",
             folder_strategy,
-            *map(str, local_paths),
+            "--",
+            *(os.path.abspath(str(p)) for p in local_paths),
             parent,
         ]
         return await self._transfer(args, on_progress, total_bytes)
@@ -264,8 +291,9 @@ class ProtonCliBackend(DriveBackend):
             file_strategy,
             "-d",
             folder_strategy,
+            "--",
             *paths,
-            str(local_folder),
+            os.path.abspath(str(local_folder)),
         ]
         return await self._transfer(args, on_progress, total_bytes)
 

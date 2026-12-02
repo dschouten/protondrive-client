@@ -99,6 +99,7 @@ class DriveService:
             "message": "",
             "cli_version": "",
             "sign_in_url": "",
+            "cli_untested": False,
         }
         self.root_uid: str | None = cache.get_meta("root_uid")
         # Listeners (the D-Bus layer subscribes to these).
@@ -123,6 +124,16 @@ class DriveService:
     async def start(self) -> None:
         try:
             self.status["cli_version"] = await self.backend.version()
+            pinned = getattr(self.backend, "pinned_version", lambda: None)()
+            version = self.status["cli_version"]
+            self.status["cli_untested"] = bool(pinned and pinned not in version)
+            if self.status["cli_untested"]:
+                log.warning(
+                    "proton-drive CLI %s differs from the tested %s; its output format "
+                    "may have changed",
+                    version,
+                    pinned,
+                )
         except DriveError as e:
             self._set_status(ERROR, e.message)
             return

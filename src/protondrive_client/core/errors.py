@@ -67,6 +67,18 @@ class InvalidName(DriveError):
     kind = "invalid-name"
 
 
+class DiskFull(DriveError):
+    """Not enough free space on this computer."""
+
+    kind = "disk-full"
+
+
+class UnexpectedOutput(DriveError):
+    """The proton-drive CLI returned something this app doesn't understand."""
+
+    kind = "unexpected-output"
+
+
 class TransferFailed(DriveError):
     """Some items could not be transferred."""
 
@@ -107,6 +119,7 @@ _PATTERNS: list[tuple[re.Pattern[str], type[DriveError]]] = [
         ),
         NetworkError,
     ),
+    (re.compile(r"ENOSPC|No space left on device", re.I), DiskFull),
     (re.compile(r"not found", re.I), NotFound),
     (re.compile(r"already exists|name is already taken|conflict", re.I), AlreadyExists),
     (re.compile(r"quota|not enough (?:storage|space)|storage (?:is )?full", re.I), QuotaExceeded),

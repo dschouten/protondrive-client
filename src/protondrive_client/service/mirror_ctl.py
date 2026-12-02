@@ -110,10 +110,12 @@ class MirrorController:
                     self.engine.walk(root, start_uid, progress=lambda f, d: job.set_progress(f, d))
                 )
             except DriveError as e:
-                self._set_status(
-                    "error",
-                    e.message if e.kind != "disk-full" else "Not enough disk space for the mirror",
-                )
+                if e.kind == "network":
+                    self._set_status("idle", "Offline: will update when the connection is back")
+                elif e.kind == "disk-full":
+                    self._set_status("error", "Not enough disk space for the mirror")
+                else:
+                    self._set_status("error", e.message)
                 raise
             if result.failed:
                 self._set_status("error", f"{len(result.failed)} files couldn't be mirrored")

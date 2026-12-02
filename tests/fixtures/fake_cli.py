@@ -69,9 +69,17 @@ def command(argv):
     """Returns (stdout_text, stderr_text)."""
     if os.environ.get("FAKE_CLI_SIGNED_OUT"):
         return "", "You need to login first"
-    args = [a for a in argv if a not in ("-j", "--json")]
+    if "--" in argv:  # options before "--", positionals after (like the real CLI)
+        i = argv.index("--")
+        args = [a for a in argv[:i] if a not in ("-j", "--json")] + argv[i + 1 :]
+    else:
+        args = [a for a in argv if a not in ("-j", "--json")]
     if args[:2] == ["filesystem", "list"]:
         path = args[2]
+        if path.endswith("weird"):
+            return json.dumps({"unexpected": "shape"}), ""
+        if path.endswith("diskfull"):
+            return "", "Error: ENOSPC: No space left on device, write"
         if path.endswith("missing"):
             return "", "Node not found: missing"
         if path == "/":
@@ -108,7 +116,7 @@ def command(argv):
             sys.stdout.write("\x1b[?25l\x1b[1A\x1b[2K\r\x1b[1A\x1b[2K\r\x1b[?25h")
         if "-j" not in argv and "--json" not in argv:
             verb = "Uploaded" if args[1] == "upload" else "Downloaded"
-            if "fail-me" in args:
+            if any(a.endswith("fail-me") for a in args):
                 return (
                     f"Transfer summary:\n  {verb}: 0 items (0 B)\n  Failed: 1 items\n"
                     "  - fail-me: Error: Not enough storage quota"
@@ -117,7 +125,7 @@ def command(argv):
                 f"Transfer summary:\n  {verb}: 1 items (1.00 MiB)\n  Skipped: 1 items\n"
                 "  - other.txt"
             ), ""
-        if "fail-me" in args:
+        if any(a.endswith("fail-me") for a in args):
             return json.dumps(
                 {
                     "transferredItems": 0,

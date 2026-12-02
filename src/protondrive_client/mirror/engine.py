@@ -43,11 +43,21 @@ FILE_MODE = 0o444
 DIR_MODE = 0o555
 
 
+MAX_NAME_BYTES = 240  # below the usual 255-byte limit, leaving room for a suffix
+
+
 def local_name(name: str) -> str:
-    """A Drive name as a safe local file name."""
+    """A Drive name as a safe local file name (no "/", not "." or "..", not too long)."""
     name = name.replace("/", "∕").replace("\0", "")
     if name in ("", ".", ".."):
         name = name.replace(".", "․") or "_"
+    if len(name.encode()) > MAX_NAME_BYTES:
+        stem, dot, ext = name.rpartition(".")
+        if not dot or len(ext.encode()) > 20:
+            stem, ext = name, ""
+        budget = MAX_NAME_BYTES - len(ext.encode()) - (1 if ext else 0) - len("…".encode())
+        stem = stem.encode()[:budget].decode("utf-8", "ignore")
+        name = f"{stem}…{'.' + ext if ext else ''}"
     return name
 
 
@@ -244,6 +254,9 @@ class MirrorEngine:
             return rel == start_rel or rel.startswith(start_rel + "/")
 
         with self._writable():
+            # Leftovers from an interrupted walk (e.g. network loss mid-download).
+            if self.staging.exists():
+                shutil.rmtree(self.staging, ignore_errors=True)
             self.abs(start_rel).mkdir(parents=True, exist_ok=True)
             if full and info.rel_path and info.rel_path != root_name:
                 # Root folder renamed on Drive

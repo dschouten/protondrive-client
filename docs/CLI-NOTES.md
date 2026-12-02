@@ -36,6 +36,9 @@ Running `proton-drive` with **no arguments** starts a REPL that keeps one sessio
 - Trash only resolves **names**: `/trash/<uid>` fails with `Trashed node not found`.
 - `-j/--json` gives JSON on stdout. Short command names work (`fs ls`).
 - `fs list` accepts exactly **one** path. There is no recursive listing.
+- Positional arguments that start with `-` (a folder named `--help` or `-x`) are parsed as
+  options unless preceded by `--`. The client always sends
+  `group command [options] --json -- positionals…`.
 
 ## Output
 

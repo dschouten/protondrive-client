@@ -12,9 +12,9 @@ Each phase ends with something working and tested, followed by a check-in before
 | 5. File operations and transfers | ✅ done |
 | 6. Mirror engine | ✅ done |
 | 7. Open/edit round-trip | ✅ done |
-| 8. First-run setup and preferences | ✅ done, awaiting review |
-| 9. .deb packaging | ⏳ next |
-| 10. Hardening and docs | |
+| 8. First-run setup and preferences | ✅ done |
+| 9. .deb packaging | ✅ built; install test pending |
+| 10. Hardening and docs | ✅ done |
 
 ## 0. Project setup
 Repo layout, `pyproject.toml`, pytest, ruff, `Makefile`, vendored CLI pinned by version and
@@ -83,6 +83,10 @@ leaves user data and the mirror in place. Needs `debhelper`, `dh-python` and `li
 installed on the build machine.
 
 ## 10. Hardening and docs
+Done: names starting with `-` (sent after `--`), long names in the mirror, local disk full,
+unexpected CLI output, untested CLI version warning, sign-out and network loss during
+transfers and mirror walks, a 3,000-file synthetic tree, full README.
+
 Sign-out mid-transfer, network loss, CLI output changes, full disk, unusual names;
 performance on a large synthetic tree; README (install, mirror behaviour, privacy note,
 troubleshooting).

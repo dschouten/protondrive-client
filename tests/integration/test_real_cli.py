@@ -109,3 +109,25 @@ def test_queued_calls_do_not_crash_on_lock():
 
     counts = run(main())
     assert len(counts) == 10 and len(set(counts)) == 1
+
+
+def test_unusual_names():
+    """Names that look like options or contain quotes/odd whitespace reach Drive intact."""
+    name = f"protondrive-client-names-it-{int(time.time())}"
+    odd = ["--help", "-x weird", 'a\'b "c"', "  spaces  ", "emoji 📁"]
+
+    async def main():
+        b = ProtonCliBackend()
+        try:
+            folder = await b.mkdir("/my-files", name)
+            for n in odd:
+                assert (await b.mkdir(folder.location, n)).name == n
+            listed = {n.name: n for n in await b.list(folder.location)}
+            assert set(listed) == set(odd)
+            renamed = await b.rename(listed["--help"].location, "-renamed")
+            assert renamed.name == "-renamed"
+        finally:
+            await _cleanup(b, name)
+            await b.close()
+
+    run(main())

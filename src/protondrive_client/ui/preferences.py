@@ -209,7 +209,8 @@ class PreferencesDialog(Adw.PreferencesDialog):
         }
         self.account_row.set_subtitle(labels.get(status.get("state"), status.get("state", "")))
         if status.get("cli_version"):
-            self.cli_row.set_subtitle(status["cli_version"])
+            note = " (not the tested version)" if status.get("cli_untested") else ""
+            self.cli_row.set_subtitle(GLib.markup_escape_text(status["cli_version"] + note))
 
     # ================================================================ actions
 
