@@ -60,7 +60,8 @@ class Application(Adw.Application):
             application_name="Proton Drive Client",
             application_icon=APP_ID,
             version=__version__,
-            developer_name="protondrive-client contributors",
+            developer_name="Doug Schouten",
+            developers=["Doug Schouten"],
             comments=(
                 "An unofficial GNOME client for Proton Drive, built on Proton's official "
                 "proton-drive command-line tool.\n\nNot made or endorsed by Proton AG."
