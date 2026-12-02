@@ -32,38 +32,57 @@ from .notify import Notifier  # noqa: E402
 log = logging.getLogger("protondrive_client.service")
 
 
-def _make_backend(config):
+def _make_service():
     if os.environ.get("PDC_FAKE_BACKEND") == "1":
+        # Demo drive: everything (config, mirror, edit copies) lives in a temporary folder,
+        # so fake data never reaches the user's real mirror or settings.
+        import tempfile
+        from pathlib import Path
+
+        from ..core.config import Config
         from ..core.fake_backend import demo_backend
+        from ..mirror.state import MirrorState
 
         log.warning("using the in-memory demo drive (PDC_FAKE_BACKEND=1)")
+        tmp = Path(tempfile.mkdtemp(prefix="pdc-demo-"))
         fb = demo_backend()
         # PDC_FAKE_STATE=offline|signed-out simulates those states for UI work.
         state = os.environ.get("PDC_FAKE_STATE", "")
         fb.online = state != "offline"
         fb.signed_in = state != "signed-out"
-        return fb, MetadataCache(":memory:")
+        config = Config(
+            mirror_dir=str(tmp / "ProtonDrive"),
+            setup_done=os.environ.get("PDC_FAKE_SETUP_DONE", "1") == "1",
+        )
+        return DriveService(
+            fb,
+            MetadataCache(":memory:"),
+            config,
+            mirror_state=MirrorState(":memory:"),
+            edit_dir=tmp / "edit",
+            config_path=tmp / "config.toml",
+        )
     from ..core.cli_backend import ProtonCliBackend
 
+    config = load_config()
     backend = ProtonCliBackend(
         repl_workers=config.repl_workers, spawn_interval=config.spawn_interval_seconds
     )
-    return backend, MetadataCache()
+    return DriveService(backend, MetadataCache(), config)
 
 
 async def _run() -> int:
-    config = load_config()
     try:
-        backend, cache = _make_backend(config)
+        service = _make_service()
     except CliNotFound as e:
         log.error("%s (%s)", e.message, e.detail)
         return 1
-    service = DriveService(backend, cache, config)
     conn = await Gio.bus_get(Gio.BusType.SESSION)
     api = DBusApi(service, conn)
     notifier = Notifier(conn)
     service.queue.on_finished.append(notifier.job_finished)
     service.on_status.append(notifier.status_changed)
+    service.on_notice.append(notifier.notice)
 
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()

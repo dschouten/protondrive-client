@@ -51,8 +51,7 @@ run-service:
 	$(PY) -m protondrive_client.service.main
 
 run-demo:
-	dbus-run-session -- sh -c 'PDC_FAKE_BACKEND=1 $(PY) -m protondrive_client.service.main & \
-	  svc=$$!; sleep 1; $(PY) -m protondrive_client.ui.main; kill $$svc'
+	dbus-run-session -- tools/demo-session.sh "" -- .venv/bin/python -m protondrive_client.ui.main
 
 screenshots:
 	dbus-run-session -- tools/headless-screenshots.sh "home,list,folder,trash,light,shared,narrow"

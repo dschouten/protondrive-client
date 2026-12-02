@@ -37,6 +37,7 @@ class Config:
     full_check_hours: int = 2
     # UI
     header_tint: bool = True
+    setup_done: bool = False
     # Privacy
     log_file_names: bool = True
 

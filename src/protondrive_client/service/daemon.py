@@ -18,10 +18,10 @@ from typing import Any
 from ..core import paths as P
 from ..core.backend import DriveBackend
 from ..core.cache import MetadataCache
-from ..core.config import Config
+from ..core.config import Config, save_config
 from ..core.errors import AuthRequired, DriveError, NetworkError
 from ..core.jobs import Job, JobQueue, JobState, Limits, Priority, Resource
-from ..core.models import Node
+from ..core.models import Node, SizeInfo
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,19 @@ SIGNING_IN = "signing-in"
 ERROR = "error"
 
 RECONNECT_INTERVAL = 30.0
+
+#: Job kinds that are bookkeeping, not user-visible activity.
+INTERNAL_KINDS = {"list", "mirror-check"}
+
+#: Settings the UI may read and change through GetConfig/SetConfig.
+CONFIG_KEYS = (
+    "mirror_dir",
+    "mirror_folders",
+    "quick_check_minutes",
+    "full_check_hours",
+    "max_transfers",
+    "setup_done",
+)
 
 
 def _local_size(paths: Sequence[str]) -> int | None:
@@ -55,8 +68,18 @@ def _plural(n: int, word: str) -> str:
 
 
 class DriveService:
-    def __init__(self, backend: DriveBackend, cache: MetadataCache, config: Config):
+    def __init__(
+        self,
+        backend: DriveBackend,
+        cache: MetadataCache,
+        config: Config,
+        *,
+        mirror_state=None,
+        edit_dir: Path | None = None,
+        config_path=None,
+    ):
         self.backend = backend
+        self.config_path = config_path
         self.cache = cache
         self.config = config
         self.queue = JobQueue(
@@ -82,7 +105,18 @@ class DriveService:
         self.on_status: list[Callable[[dict], None]] = []
         self.on_nodes_changed: list[Callable[[str], None]] = []
         self.on_list_failed: list[Callable[[str, DriveError], None]] = []
+        self.on_notice: list[Callable[[str, str], None]] = []
+        self.on_config: list[Callable[[dict], None]] = []
         self._reconnect_task: asyncio.Task | None = None
+
+        from .edits import EditManager
+        from .mirror_ctl import MirrorController
+
+        self.edits = EditManager(backend, edit_dir)
+        self.edits.submit_upload = self._submit_edit_upload
+        self.edits.on_notice.append(self.notice)
+        self.edits.on_uploaded.append(lambda rec: self._after_change({rec.parent_location}))
+        self.mirror = MirrorController(self, mirror_state)
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -93,10 +127,14 @@ class DriveService:
             self._set_status(ERROR, e.message)
             return
         await self._probe()
+        self.edits.start()
+        self.mirror.start()
 
     async def stop(self) -> None:
         if self._reconnect_task:
             self._reconnect_task.cancel()
+        await self.edits.stop()
+        await self.mirror.stop()
         await self.queue.shutdown()
         await self.backend.close()
         self.cache.close()
@@ -242,6 +280,12 @@ class DriveService:
         for loc in locations:
             self.cache.mark_stale(loc)
             self.refresh(loc, Priority.OPS)
+        self.mirror.on_remote_change(set(locations))
+
+    def notice(self, title: str, body: str = "") -> None:
+        log.info("notice: %s", title)
+        for cb in self.on_notice:
+            cb(title, body)
 
     def _op(
         self,
@@ -419,6 +463,75 @@ class DriveService:
             title="Signing in",
         )
 
+    # ------------------------------------------------------------------ open/edit
+
+    def open_for_edit(self, location: str) -> Job:
+        uid = self._uid_of(location)
+        node = self.cache.get_node(uid) if uid else None
+        name = node.display_name if node else "file"
+
+        async def work(job: Job):
+            return await self._call(self.edits.open(location))
+
+        return self.queue.submit(
+            "open",
+            work,
+            priority=Priority.OPS,
+            resource=Resource.PROCESS,
+            title=f"Opening “{name}”",
+            key=f"open:{location}",
+        )
+
+    def _submit_edit_upload(self, rec, factory) -> None:
+        async def work(job: Job):
+            outcome = await self._call(factory())
+            return outcome
+
+        self.queue.submit(
+            "upload",
+            work,
+            priority=Priority.TRANSFER,
+            resource=Resource.PROCESS,
+            title=f"Saving “{rec.remote_name}” to Drive",
+        )
+
+    async def size(self, location: str) -> SizeInfo:
+        return await self._call(self.backend.size(location))
+
+    # ------------------------------------------------------------------ settings
+
+    def get_config(self) -> dict[str, Any]:
+        return {k: getattr(self.config, k) for k in CONFIG_KEYS}
+
+    def set_config(self, changes: dict[str, Any]) -> dict[str, Any]:
+        unknown = set(changes) - set(CONFIG_KEYS)
+        if unknown:
+            raise ValueError(f"unknown settings: {', '.join(sorted(unknown))}")
+        old_dir, old_roots = self.config.mirror_path, list(self.config.mirror_folders)
+        for k, v in changes.items():
+            current = getattr(self.config, k)
+            if isinstance(current, bool):
+                v = bool(v)
+            elif isinstance(current, int):
+                v = int(v)
+                if v < 1:
+                    raise ValueError(f"{k} must be at least 1")
+            elif isinstance(current, list):
+                v = [str(x) for x in v]
+            else:
+                v = str(v)
+            setattr(self.config, k, v)
+        save_config(self.config, self.config_path)
+        if "max_transfers" in changes:
+            self.queue.limits.process_total = self.config.max_transfers + 1
+            self.queue.limits.per_priority[Priority.TRANSFER] = self.config.max_transfers
+        if "mirror_dir" in changes or "mirror_folders" in changes:
+            self.mirror.apply_settings(old_dir, old_roots)
+        cfg = self.get_config()
+        for cb in self.on_config:
+            cb(cfg)
+        return cfg
+
     # ------------------------------------------------------------------ jobs
 
     @staticmethod
@@ -433,6 +546,7 @@ class DriveService:
             "error_kind": job.error.kind if job.error else "",
             "error_message": (job.error.message if job.error else ""),
             "error_detail": (job.error.detail if job.error else ""),
+            "result": job.result if isinstance(job.result, str) else "",
         }
 
     def jobs(self) -> list[dict[str, Any]]:
@@ -441,4 +555,4 @@ class DriveService:
             for j in self.queue.jobs.values()
             if j.state in (JobState.PENDING, JobState.RUNNING) or time.time() - j.created < 300
         ]
-        return [self.job_info(j) for j in recent if j.kind != "list"]
+        return [self.job_info(j) for j in recent if j.kind not in INTERNAL_KINDS]

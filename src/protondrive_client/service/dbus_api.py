@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -80,6 +81,36 @@ INTROSPECTION = f"""
       <arg name="job" type="s" direction="in"/>
       <arg name="cancelled" type="b" direction="out"/>
     </method>
+    <method name="Size">
+      <arg name="location" type="s" direction="in"/>
+      <arg name="size" type="x" direction="out"/>
+      <arg name="descendants" type="x" direction="out"/>
+    </method>
+    <method name="OpenForEdit">
+      <arg name="location" type="s" direction="in"/>
+      <arg name="job" type="s" direction="out"/>
+    </method>
+    <method name="GetConfig">
+      <arg name="config" type="a{{sv}}" direction="out"/>
+    </method>
+    <method name="SetConfig">
+      <arg name="changes" type="a{{sv}}" direction="in"/>
+      <arg name="config" type="a{{sv}}" direction="out"/>
+    </method>
+    <method name="GetMirrorStatus">
+      <arg name="status" type="a{{sv}}" direction="out"/>
+    </method>
+    <method name="MirrorPath">
+      <arg name="location" type="s" direction="in"/>
+      <arg name="path" type="s" direction="out"/>
+    </method>
+    <method name="MirrorPaths">
+      <arg name="locations" type="as" direction="in"/>
+      <arg name="paths" type="as" direction="out"/>
+    </method>
+    <method name="SyncNow">
+      <arg name="jobs" type="as" direction="out"/>
+    </method>
     <method name="GetJobs">
       <arg name="jobs" type="aa{{sv}}" direction="out"/>
     </method>
@@ -93,6 +124,16 @@ INTROSPECTION = f"""
       <arg name="location" type="s"/>
       <arg name="error_kind" type="s"/>
       <arg name="message" type="s"/>
+    </signal>
+    <signal name="Notice">
+      <arg name="title" type="s"/>
+      <arg name="body" type="s"/>
+    </signal>
+    <signal name="MirrorChanged">
+      <arg name="status" type="a{{sv}}"/>
+    </signal>
+    <signal name="ConfigChanged">
+      <arg name="config" type="a{{sv}}"/>
     </signal>
     <signal name="JobAdded">
       <arg name="job" type="a{{sv}}"/>
@@ -121,6 +162,8 @@ def to_variant_dict(d: dict[str, Any]) -> dict[str, GLib.Variant]:
             out[k] = GLib.Variant("d", v)
         elif v is None:
             continue
+        elif isinstance(v, list | tuple):
+            out[k] = GLib.Variant("as", [str(x) for x in v])
         else:
             out[k] = GLib.Variant("s", str(v))
     return out
@@ -134,6 +177,7 @@ def node_to_variant(n: Node) -> dict[str, GLib.Variant]:
         "type": GLib.Variant("s", n.type),
         "size": GLib.Variant("x", n.size if n.size is not None else -1),
         "mtime": GLib.Variant("d", n.mtime or 0.0),
+        "ctime": GLib.Variant("d", n.ctime or 0.0),
         "media_type": GLib.Variant("s", n.media_type or ""),
         "location": GLib.Variant("s", n.location),
         "trash_time": GLib.Variant("d", n.trash_time or 0.0),
@@ -156,6 +200,13 @@ class DBusApi:
         service.on_nodes_changed.append(lambda loc: self._emit("NodesChanged", "(s)", loc))
         service.on_list_failed.append(
             lambda loc, e: self._emit("ListFailed", "(sss)", loc, e.kind, e.message)
+        )
+        service.on_notice.append(lambda t, b: self._emit("Notice", "(ss)", t, b))
+        service.on_config.append(
+            lambda c: self._emit("ConfigChanged", "(a{sv})", to_variant_dict(c))
+        )
+        service.mirror.on_status.append(
+            lambda st: self._emit("MirrorChanged", "(a{sv})", to_variant_dict(st))
         )
         q = service.queue
         q.on_added.append(lambda j: self._job_signal("JobAdded", j))
@@ -200,6 +251,21 @@ class DBusApi:
                 )
             elif method == "GetJobs":
                 ret = GLib.Variant("(aa{sv})", ([to_variant_dict(j) for j in s.jobs()],))
+            elif method == "Size":
+                self._reply_async(invocation, self._size(args[0]))
+                return
+            elif method == "GetConfig":
+                ret = GLib.Variant("(a{sv})", (to_variant_dict(s.get_config()),))
+            elif method == "SetConfig":
+                ret = GLib.Variant("(a{sv})", (to_variant_dict(s.set_config(dict(args[0]))),))
+            elif method == "GetMirrorStatus":
+                ret = GLib.Variant("(a{sv})", (to_variant_dict(s.mirror.status),))
+            elif method == "MirrorPath":
+                ret = GLib.Variant("(s)", (s.mirror.local_path(args[0]),))
+            elif method == "MirrorPaths":
+                ret = GLib.Variant("(as)", ([s.mirror.local_path(x) for x in args[0]],))
+            elif method == "SyncNow":
+                ret = GLib.Variant("(as)", ([j.id for j in s.mirror.sync_now()],))
             elif method == "CancelJob":
                 ret = GLib.Variant("(b)", (s.queue.cancel(args[0]),))
             else:
@@ -212,6 +278,26 @@ class DBusApi:
             invocation.return_dbus_error(ERROR_PREFIX + "InvalidArgs", str(e))
             return
         invocation.return_value(ret)
+
+    async def _size(self, location: str) -> GLib.Variant:
+        info = await self.service.size(location)
+        return GLib.Variant("(xx)", (info.size, info.descendants))
+
+    def _reply_async(self, invocation, coro) -> None:
+        """Answer a method call when ``coro`` finishes (for calls that need the CLI)."""
+
+        async def run():
+            try:
+                invocation.return_value(await coro)
+            except DriveError as e:
+                invocation.return_dbus_error(
+                    ERROR_PREFIX + e.kind.title().replace("-", ""), e.message
+                )
+            except Exception as e:  # noqa: BLE001
+                log.exception("async D-Bus call failed")
+                invocation.return_dbus_error(ERROR_PREFIX + "Failed", str(e))
+
+        asyncio.ensure_future(run())
 
     def _start_job(self, method: str, args: tuple) -> Job:
         s = self.service
@@ -237,4 +323,6 @@ class DBusApi:
             return s.download(list(args[0]), args[1])
         if method == "SignIn":
             return s.sign_in()
+        if method == "OpenForEdit":
+            return s.open_for_edit(args[0])
         raise ValueError(f"unknown method {method}")

@@ -16,7 +16,7 @@ from ..core.jobs import Job, JobState
 
 log = logging.getLogger(__name__)
 
-_NOTIFY_KINDS = {"upload", "download"}
+_NOTIFY_KINDS = {"upload", "download"}  # incl. edit saves (kind "upload")
 
 
 class Notifier:
@@ -67,6 +67,10 @@ class Notifier:
             )
         elif job.state is JobState.FAILED and job.error:
             self.send(f"{job.title} failed", job.error.message)
+
+    def notice(self, title: str, body: str) -> None:
+        if not self.ui_running():
+            self.send(title, body)
 
     def status_changed(self, status: dict) -> None:
         if status.get("state") == "signed-out" and not self.ui_running():
