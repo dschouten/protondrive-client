@@ -27,6 +27,8 @@ class NodeItem(GObject.Object):
         self.location: str = d.get("location", "")
         self.trash_time: float = d.get("trash_time", 0.0)
         self.is_shared: bool = d.get("is_shared", False)
+        self.ctime: float = d.get("ctime", 0.0)
+        self.mirror_path: str = ""  # local mirror copy, if any (filled in after loading)
         self._sort_key = natural_key(self.name)
 
     @property

@@ -25,6 +25,23 @@ def _render(win: Gtk.Window, path: str) -> None:
     texture = win.get_native().get_renderer().render_texture(node, None)
     texture.save_to_png(path)
     log.info("saved %s", path)
+    # Popovers are separate surfaces: render any open one to its own file.
+    for i, pop in enumerate(_open_popovers(win)):
+        _render_widget(pop, path.replace(".png", f"-popover{i}.png"))
+
+
+def _render_widget(widget: Gtk.Widget, path: str) -> None:
+    paintable = Gtk.WidgetPaintable.new(widget)
+    snap = Gtk.Snapshot()
+    paintable.snapshot(snap, widget.get_width(), widget.get_height())
+    node = snap.to_node()
+    if node is not None:
+        widget.get_native().get_renderer().render_texture(node, None).save_to_png(path)
+
+
+def _open_popovers(win) -> list:
+    pops = [getattr(win.actions, "_popover", None), win.actions.indicator.get_popover()]
+    return [p for p in pops if p is not None and p.get_visible()]
 
 
 def schedule_screenshot(win, prefix: str) -> None:
@@ -51,6 +68,20 @@ def schedule_screenshot(win, prefix: str) -> None:
         "narrow": lambda: win.set_default_size(420, 700),
         "about": lambda: win.get_application().activate_action("about", None),
         "selectfirst": lambda: win.selection.select_item(0, True),
+        "menu": lambda: win.actions._show_menu(win.grid, 70, 60),
+        "listmenu": lambda: win.actions._show_menu(win.columns, 200, 95),
+        "bgmenu": lambda: win.actions._show_menu(win.grid, 600, 420),
+        "closemenu": lambda: win.actions._popover and win.actions._popover.popdown(),
+        "props": lambda: (win.selection.select_item(0, True), win.actions.properties()),
+        "rename": lambda: (win.selection.select_item(2, True), win.actions.rename()),
+        "prefs": lambda: win.get_application().activate_action("preferences", None),
+        "setup": lambda: _show_setup(win),
+        "upload": lambda: _demo_upload(win),
+        "openpopover": lambda: win.actions.indicator.popup(),
+        "mirror": lambda: win.client.set_config({"mirror_folders": ["/my-files"]}),
+        "closedialog": lambda: _close_dialogs(win),
+        "trashsel": lambda: (win.selection.select_item(2, True), win.actions.trash()),
+        "newfolder": lambda: win.actions.start("Mkdir", (win.location, "Projects"), "(ss)"),
     }
 
     def run_step(i: int):
@@ -77,3 +108,29 @@ def _open_first_folder(win) -> None:
         if item.is_folder:
             win._on_activate(None, i)
             return
+
+
+def _show_setup(win) -> None:
+    from .setup import SetupDialog
+
+    SetupDialog(win.client, win).present(win)
+
+
+def _demo_upload(win) -> None:
+    import tempfile
+    from pathlib import Path
+
+    d = Path(tempfile.mkdtemp(prefix="pdc-shot-"))
+    files = []
+    for name in ("Holiday video.mp4", "Slides.odp"):
+        (d / name).write_bytes(b"x" * 1024)
+        files.append(str(d / name))
+    for f in files:
+        win.actions.start("Upload", ([f], win.location), "(ass)")
+
+
+def _close_dialogs(win) -> None:
+    dialog = win.get_visible_dialog()
+    while dialog is not None:
+        dialog.force_close()
+        dialog = win.get_visible_dialog()

@@ -7,6 +7,7 @@ starts it itself.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import subprocess
@@ -41,9 +42,16 @@ class DaemonClient:
 
     # ------------------------------------------------------------ signals
 
-    def connect_signal(self, name: str, handler: Callable) -> None:
-        """name: StatusChanged, NodesChanged, JobAdded, JobProgress, JobFinished, OwnerChanged."""
+    def connect_signal(self, name: str, handler: Callable) -> tuple[str, Callable]:
+        """Subscribe to a service signal (or "OwnerChanged"). Returns a token for
+        ``disconnect_signal``."""
         self._handlers.setdefault(name, []).append(handler)
+        return (name, handler)
+
+    def disconnect_signal(self, token: tuple[str, Callable]) -> None:
+        name, handler = token
+        with contextlib.suppress(ValueError):
+            self._handlers.get(name, []).remove(handler)
 
     def _on_signal(self, proxy, sender, name, params):
         for h in self._handlers.get(name, []):
@@ -122,3 +130,32 @@ class DaemonClient:
 
     def get_jobs(self, cb: Callback) -> None:
         self.call("GetJobs", callback=cb)
+
+    def job(
+        self, method: str, args: tuple = (), signature: str = "()", cb: Callback | None = None
+    ) -> None:
+        """Start a job-returning method (Mkdir, Rename, Upload, ...)."""
+        self.call(method, args, signature, cb)
+
+    def size(self, location: str, cb: Callback) -> None:
+        self.call("Size", (location,), "(s)", cb, timeout_ms=120000)
+
+    def open_for_edit(self, location: str, cb: Callback) -> None:
+        self.call("OpenForEdit", (location,), "(s)", cb)
+
+    def get_config(self, cb: Callback) -> None:
+        self.call("GetConfig", callback=cb)
+
+    def set_config(self, changes: dict, cb: Callback | None = None) -> None:
+        from .variants import to_variant_dict
+
+        self.call("SetConfig", (to_variant_dict(changes),), "(a{sv})", cb)
+
+    def get_mirror_status(self, cb: Callback) -> None:
+        self.call("GetMirrorStatus", callback=cb)
+
+    def mirror_paths(self, locations: list[str], cb: Callback) -> None:
+        self.call("MirrorPaths", (locations,), "(as)", cb)
+
+    def sync_now(self, cb: Callback | None = None) -> None:
+        self.call("SyncNow", callback=cb)

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Render UI screenshots in a headless GNOME Shell with the in-memory demo drive.
-# Usage: dbus-run-session -- tools/headless-screenshots.sh STEPS [FAKE_STATE] [OUT_DIR]
+# Usage: dbus-run-session -- tools/headless-screenshots.sh  (the shell gets its own bus)
+#        STEPS [FAKE_STATE] [OUT_DIR]
 #   STEPS: comma-separated, see src/protondrive_client/ui/screenshot.py (e.g. home,list,dark)
 #   FAKE_STATE: "", offline or signed-out
 set -euo pipefail

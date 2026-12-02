@@ -8,12 +8,12 @@ Each phase ends with something working and tested, followed by a check-in before
 | 1. CLI wrapper and job queue | ✅ done |
 | 2. Metadata cache and config | ✅ done |
 | 3. Background service and D-Bus API | ✅ done |
-| 4. UI browsing (read-only) | ✅ done, awaiting review |
-| 5. File operations and transfers | ⏳ next |
-| 6. Mirror engine | |
-| 7. Open/edit round-trip | |
-| 8. First-run setup and preferences | |
-| 9. .deb packaging | |
+| 4. UI browsing (read-only) | ✅ done |
+| 5. File operations and transfers | ✅ done |
+| 6. Mirror engine | ✅ done |
+| 7. Open/edit round-trip | ✅ done |
+| 8. First-run setup and preferences | ✅ done, awaiting review |
+| 9. .deb packaging | ⏳ next |
 | 10. Hardening and docs | |
 
 ## 0. Project setup

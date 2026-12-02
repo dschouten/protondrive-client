@@ -30,6 +30,7 @@ class Application(Adw.Application):
         Gtk.Window.set_default_icon_name(APP_ID)
         for name, cb in (
             ("about", self._about),
+            ("preferences", self._preferences),
             ("sign-in", self._sign_in),
             ("quit", lambda: self.quit()),
         ):
@@ -37,6 +38,7 @@ class Application(Adw.Application):
             a.connect("activate", lambda *_a, cb=cb: cb())
             self.add_action(a)
         self.set_accels_for_action("app.quit", ["<Control>q"])
+        self.set_accels_for_action("app.preferences", ["<Control>comma"])
         self.set_accels_for_action("window.close", ["<Control>w"])
 
     def do_activate(self):
@@ -49,7 +51,23 @@ class Application(Adw.Application):
                 from .screenshot import schedule_screenshot
 
                 schedule_screenshot(win, shot)
+            self.client.get_config(lambda cfg, err: self._maybe_setup(win, cfg, err))
         win.present()
+
+    def _maybe_setup(self, win, cfg, err):
+        if os.environ.get("PDC_SKIP_SETUP") == "1":
+            return
+        if err is None and not cfg.get("setup_done", False):
+            from .setup import SetupDialog
+
+            SetupDialog(self.client, win).present(win)
+
+    def _preferences(self):
+        from .preferences import PreferencesDialog
+
+        win = self.get_active_window()
+        if win and self.client:
+            PreferencesDialog(self.client, win).present(win)
 
     def _sign_in(self):
         if self.client:

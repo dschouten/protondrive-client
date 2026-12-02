@@ -35,6 +35,10 @@ make run-demo      # UI + service against an in-memory demo drive (no account)
 make screenshots   # render UI screenshots headlessly into build/screenshots
 ```
 
+The background service keeps running after the window closes (so transfers and the mirror
+continue). After pulling new code, restart it: `systemctl --user restart protondrive-syncd`
+(or kill the `protondrive_client.service.main` process if you didn't run `make dev-install`).
+
 Integration tests use a real Proton Drive account and work in a temporary test folder:
 
 ```sh

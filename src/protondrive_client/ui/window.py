@@ -12,6 +12,7 @@ from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from ..core import paths as P
 from .client import DaemonClient
+from .file_actions import FileActions
 from .items import (
     NodeItem,
     folders_first_sorter,
@@ -101,6 +102,10 @@ class MainWindow(Adw.ApplicationWindow):
 
         self._build()
         self._install_actions()
+        self.actions = FileActions(self)
+        # Header-bar extras owned by FileActions, left of the search button (as in Files).
+        self.content_header.pack_end(self.actions.indicator)
+        self.content_header.pack_end(self.actions.empty_trash_btn)
         self._connect_client()
         self.connect("close-request", self._on_close)
         self.client.get_status(self._on_status_reply)
@@ -153,6 +158,7 @@ class MainWindow(Adw.ApplicationWindow):
     def _build_content(self) -> Gtk.Widget:
         tv = Adw.ToolbarView(top_bar_style=Adw.ToolbarStyle.FLAT)
         header = Adw.HeaderBar(show_title=True)
+        self.content_header = header
 
         toggle = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", tooltip_text="Show Sidebar")
         self.split.bind_property("collapsed", toggle, "visible", GObject.BindingFlags.SYNC_CREATE)
@@ -194,11 +200,17 @@ class MainWindow(Adw.ApplicationWindow):
 
         menu = Gio.Menu()
         sec = Gio.Menu()
-        sec.append("Refresh", "win.refresh")
-        sec.append("Enter Location", "win.location")
+        sec.append("New Folder…", "win.new-folder")
+        sec.append("Upload Files…", "win.upload-files")
+        sec.append("Upload Folder…", "win.upload-folder")
         menu.append_section(None, sec)
         sec = Gio.Menu()
-        sec.append("Tint Header Bar", "win.header-tint")
+        sec.append("Refresh", "win.refresh")
+        sec.append("Enter Location", "win.location")
+        sec.append("Sync Mirror Now", "win.sync-now")
+        menu.append_section(None, sec)
+        sec = Gio.Menu()
+        sec.append("Preferences", "app.preferences")
         menu.append_section(None, sec)
         sec = Gio.Menu()
         sec.append("Sign In Again…", "app.sign-in")
@@ -274,6 +286,7 @@ class MainWindow(Adw.ApplicationWindow):
             img.set_from_gicon(item.gicon())
             label.set_label(item.name)
             box.set_tooltip_text(item.name)
+            box._pdc_item = item  # lets context menus and drops find the item
 
         factory.connect("setup", setup)
         factory.connect("bind", bind)
@@ -313,6 +326,7 @@ class MainWindow(Adw.ApplicationWindow):
                 item, box = li.get_item(), li.get_child()
                 box.get_first_child().set_from_gicon(item.gicon())
                 box.get_last_child().set_label(item.name)
+                box._pdc_item = item
 
             f.connect("setup", setup)
             f.connect("bind", bind)
@@ -324,7 +338,13 @@ class MainWindow(Adw.ApplicationWindow):
                 "setup",
                 lambda _f, li: li.set_child(Gtk.Label(xalign=xalign, css_classes=["pdc-dim"])),
             )
-            f.connect("bind", lambda _f, li: li.get_child().set_label(getattr(li.get_item(), attr)))
+
+            def bind(_f, li):
+                label = li.get_child()
+                label.set_label(getattr(li.get_item(), attr))
+                label._pdc_item = li.get_item()
+
+            f.connect("bind", bind)
             return f
 
         self.col_name = Gtk.ColumnViewColumn(
@@ -412,6 +432,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._select_sidebar(self.section)
         self._update_nav_actions()
         self.store.remove_all()
+        self.actions.update_actions()
         self._listed_at = 0.0
         self._list_error = None
         self._load()
@@ -477,10 +498,7 @@ class MainWindow(Adw.ApplicationWindow):
         item: NodeItem = self.sort_model.get_item(position)
         if item is None:
             return
-        if item.is_folder:
-            self.navigate([*self.trail, (item.name, item.location)])
-        else:
-            self.toast("Opening files from Drive arrives in a later version")
+        self.actions.activate_item(item)
 
     # ================================================================ loading
 
@@ -509,6 +527,7 @@ class MainWindow(Adw.ApplicationWindow):
         }
         items = [NodeItem(n) for n in nodes]
         self.store.splice(0, self.store.get_n_items(), items)
+        self.actions.after_load(items)
         if selected:
             for i in range(self.sort_model.get_n_items()):
                 if self.sort_model.get_item(i).uid in selected:
@@ -696,7 +715,6 @@ class MainWindow(Adw.ApplicationWindow):
         c.connect_signal("StatusChanged", self._on_status)
         c.connect_signal("NodesChanged", self._on_nodes_changed)
         c.connect_signal("ListFailed", self._on_list_failed)
-        c.connect_signal("JobFinished", self._on_job_finished)
         c.connect_signal("OwnerChanged", self._on_owner_changed)
 
     def _on_status_reply(self, status, error):
@@ -728,10 +746,6 @@ class MainWindow(Adw.ApplicationWindow):
         if self._listed_at > 0 and kind not in ("network", "auth-required"):
             self.toast(f"Couldn't refresh: {message}")
         self._update_view()
-
-    def _on_job_finished(self, job: dict):
-        if job.get("state") == "failed" and job.get("kind") not in ("list",):
-            self.toast(f"{job.get('title', 'Operation')} failed: {job.get('error_message', '')}")
 
     def _on_owner_changed(self, owner):
         if owner:

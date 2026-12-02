@@ -105,6 +105,13 @@ file contents, tokens or account email addresses; file names in logs can be turn
 
 ## 2. Background service: `protondrive-syncd`
 
+**Per user, never root.** The Proton session belongs to a user, so the service is a systemd
+*user* service: one instance per logged-in user, running as that user, using that user's
+CLI session from their own keyring. All state lives under the user's home: config in
+`~/.config/protondrive-client`, cache and edit copies in `~/.cache/protondrive-client`,
+mirror state in `~/.local/share/protondrive-client`, the mirror in `~/ProtonDrive`. The
+package installs no system services and runs no maintainer scripts.
+
 A systemd user service, also started on demand through D-Bus activation. It is the **only**
 process that runs the CLI and writes the cache. Transfers continue after the window is
 closed, and notifications come from one place.
@@ -113,12 +120,14 @@ closed, and notifications come from one place.
 
 - Methods: `List`, `Refresh`, `Upload`, `Download`, `Mkdir`, `Rename`, `Move`, `Trash`,
   `Restore`, `Delete`, `EmptyTrash`, `OpenForEdit`, `CancelJob`, `SyncNow`, `GetStatus`.
-- Methods currently implemented: `GetStatus`, `List`, `Refresh`, `Mkdir`, `Rename`, `Move`,
-  `Trash`, `Restore`, `Delete`, `EmptyTrash`, `Upload`, `Download`, `SignIn`, `CancelJob`,
-  `GetJobs`. `OpenForEdit` (phase 7) and `SyncNow` (phase 6) are added with their features.
+- Methods: `GetStatus`, `List`, `Refresh`, `Size`, `Mkdir`, `Rename`, `Move`, `Trash`,
+  `Restore`, `Delete`, `EmptyTrash`, `Upload`, `Download`, `OpenForEdit`, `SignIn`,
+  `CancelJob`, `GetJobs`, `GetConfig`, `SetConfig`, `GetMirrorStatus`, `MirrorPath`,
+  `MirrorPaths`, `SyncNow`. The service is the only writer of the config file.
 - Signals: `StatusChanged` (starting / online / offline / signed-out / signing-in / error),
   `NodesChanged(location)` (`*` = everything), `ListFailed(location, kind, message)`,
-  `JobAdded`, `JobProgress`, `JobFinished`.
+  `JobAdded`, `JobProgress`, `JobFinished` (with `result`, e.g. the local path for
+  `OpenForEdit`), `Notice(title, body)`, `MirrorChanged`, `ConfigChanged`.
 - After every change the service refreshes the affected listings (found through the cache:
   which listings contain the node, and its parent folder), so the UI updates by itself.
 - Offline: the service probes every 30 s and announces `NodesChanged("*")` when back.
@@ -142,8 +151,13 @@ roughly 4 s per folder, so checks are tiered:
 
 - **Scope:** user-selected Drive folders mirrored into `~/ProtonDrive` (configurable). The
   settings page shows an estimated check time for the selection.
-- **First fill:** one recursive download per mirrored folder into a staging area, then
-  moved into place; the walk records revisions.
+- **Downloads:** files are fetched in batches of up to 40 per CLI call (names unique within
+  a batch) into a staging area inside the mirror folder, then renamed into place. The first
+  fill is just a walk where every file is new.
+- **Partial walks:** changes made through the app refresh just the affected folder's subtree
+  (debounced a few seconds), so uploads appear in the mirror almost immediately.
+- **Local names:** `/` in Drive names becomes `∕`; duplicate names in one folder get a short
+  UID suffix; undecryptable names are skipped.
 - **Updates:** changes are matched by ID and revision, so a remote rename becomes a local
   rename. Files download into a staging area on the same filesystem and are renamed into
   place (never half-written). Modification times are set from Drive metadata, because the
@@ -173,9 +187,19 @@ Goal: look and behave like a stripped-down GNOME Files; the purple accent tells 
   "sign in again" bar so the cache can still be browsed.
 - **Speed:** cached folders open instantly with a spinner in the path bar while refreshing;
   subfolders of the open folder are fetched in the background at low priority.
-- **Drag in** uploads, including onto a folder row. **Drag out** uses the mirror copy when
-  there is one; otherwise it downloads to a temp folder first, with *Download to…* as the
-  fallback.
+- **Operations:** New Folder, Upload Files/Folder, Download To…, Rename (F2), Move To…
+  (Drive folder picker), Move to Trash (Delete, with Undo), Restore, Delete Permanently
+  (Shift+Delete, confirmed), Empty Trash (confirmed), Properties (Alt+Return). Right-click
+  and long-press menus follow Files' wording and order.
+- **Drag in** uploads, including onto a folder; dragging items onto a folder inside the app
+  moves them. **Drag out** to Files or other apps offers the mirror copy, so it works for
+  mirrored items; for others, use *Download To…* (GTK needs the file to exist when the drag
+  starts, and delayed downloads during a drag aren't reliable on Wayland).
+- **Opening files:** double-click opens a private edit copy in the default app; saves go back
+  to Drive as new revisions (see *Open/edit round-trip*).
+- **First run:** a welcome dialog to sign in and optionally choose folders to mirror.
+- **Preferences:** mirror location and folders (with estimated check time), check intervals,
+  Sync Now, parallel transfers, header tint, account status.
 - **Transfers:** one small progress ring in the header bar, present only while something is
   running. It opens a compact popover with one line per transfer (name, thin progress bar,
   cancel). Errors turn the ring into a warning icon with Retry in the popover. Completion

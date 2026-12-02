@@ -95,6 +95,8 @@ Running `proton-drive` with **no arguments** starts a REPL that keeps one sessio
   is recursive in one call; re-running with `-d merge -f skip` skips existing names (by name,
   not content).
 - Downloads do **not** preserve modification time (local mtime = download time).
+- `fs download` accepts many paths at once (UID paths from different folders) into one
+  destination folder; each file keeps its Drive name, so names must be unique per call.
 - Progress is printed only when stdout is a terminal **and `--json` is not given**, as
   redrawn blocks (every 80 ms) of a summary line and one line per active item:
   `ℹ Uploaded 0 | Queued 1` / `⠙ 30.10% big.bin (28.61 MiB)`. Items disappear from the block

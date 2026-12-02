@@ -58,8 +58,9 @@ class _Entry:
 
 
 class FakeBackend(DriveBackend):
-    def __init__(self, latency: float = 0.0):
+    def __init__(self, latency: float = 0.0, transfer_seconds: float = 0.0):
         self.latency = latency
+        self.transfer_seconds = transfer_seconds  # simulate slow transfers (UI work)
         self.entries: dict[str, _Entry] = {}
         self.root = _uid()
         self.entries[self.root] = _Entry(self.root, "root", FOLDER, None)
@@ -251,6 +252,7 @@ class FakeBackend(DriveBackend):
         await self._tick("upload", tuple(map(str, local_paths)), parent)
         _, target = self._resolve(parent)
         result = TransferResult()
+        await self._slow_progress(on_progress)
         for lp in map(Path, local_paths):
             self._upload_one(lp, target.uid, file_strategy, result)
             if on_progress:
@@ -299,6 +301,7 @@ class FakeBackend(DriveBackend):
         total_bytes=None,
     ):
         await self._tick("download", tuple(paths), str(local_folder))
+        await self._slow_progress(on_progress)
         result = TransferResult()
         for p in paths:
             _, e = self._resolve(p)
@@ -329,6 +332,15 @@ class FakeBackend(DriveBackend):
         result.transferred_items += 1
         result.transferred_bytes += len(e.content)
 
+    async def _slow_progress(self, on_progress) -> None:
+        steps = 20
+        for i in range(steps):
+            if not self.transfer_seconds:
+                return
+            await asyncio.sleep(self.transfer_seconds / steps)
+            if on_progress:
+                on_progress(ProgressState(fraction=i / steps, summary="", active={}))
+
     async def login(self, on_url: Callable[[str], None]) -> None:
         on_url("https://example.invalid/fake-sign-in")
         await asyncio.sleep(self.latency)
@@ -337,7 +349,9 @@ class FakeBackend(DriveBackend):
 
 def demo_backend(latency: float = 0.3) -> FakeBackend:
     """A small populated drive for running the UI without an account."""
-    fb = FakeBackend(latency=latency)
+    fb = FakeBackend(
+        latency=latency, transfer_seconds=float(os.environ.get("PDC_FAKE_TRANSFER_SECONDS", "0"))
+    )
     docs = fb.add(None, "Documents", folder=True)
     photos = fb.add(None, "Photos", folder=True)
     fb.add(docs, "Taxes 2025", folder=True)
