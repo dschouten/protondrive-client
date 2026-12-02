@@ -13,7 +13,7 @@ Each phase ends with something working and tested, followed by a check-in before
 | 6. Mirror engine | ✅ done |
 | 7. Open/edit round-trip | ✅ done |
 | 8. First-run setup and preferences | ✅ done |
-| 9. .deb packaging | ✅ built; install test pending |
+| 9. .deb packaging | ✅ done |
 | 10. Hardening and docs | ✅ done |
 
 ## 0. Project setup
