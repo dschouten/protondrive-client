@@ -1,0 +1,7 @@
+protondrive-client (0.1.0) resolute; urgency=medium
+
+  * First release: browsing, file operations, transfers, open and edit,
+    read-only mirror, first-run setup and preferences.
+  * Bundles proton-drive CLI cli-drive@0.9.0.
+
+ -- Doug Schouten <3535149+dschouten@users.noreply.github.com>  Tue, 01 Dec 2026 22:00:00 -0700

@@ -1,0 +1,23 @@
+.TH PROTONDRIVE-CLIENT 1 "December 2026" "protondrive-client 0.1.0" "User Commands"
+.SH NAME
+protondrive-client \- unofficial GNOME client for Proton Drive
+.SH SYNOPSIS
+.B protondrive-client
+.SH DESCRIPTION
+.B protondrive-client
+opens a file browser for your Proton Drive. It talks to the per-user background service
+.BR protondrive-syncd (1),
+which is started automatically.
+.PP
+It is an unofficial client built on Proton's official
+.B proton-drive
+command-line tool, which is bundled. It is not made or endorsed by Proton AG.
+.SH FILES
+.TP
+.I ~/.config/protondrive-client/config.toml
+Settings (written by the background service).
+.TP
+.I ~/ProtonDrive
+Default location of the read-only mirror.
+.SH SEE ALSO
+.BR protondrive-syncd (1)

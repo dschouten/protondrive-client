@@ -1,0 +1,77 @@
+#!/usr/bin/make -f
+# Packaging notes:
+# - The Python code is installed directly (no pybuild); dh_python3 byte-compiles it and
+#   computes ${python3:Depends}.
+# - The bundled proton-drive CLI must match the pinned checksum; it is a Bun-compiled
+#   executable with its program appended, so it must NOT be stripped.
+# - No systemd user unit is enabled at install time and no maintainer script touches user
+#   sessions: the service is started on demand by D-Bus activation, per user.
+
+export PYBUILD_NAME = protondrive_client
+PKG   := debian/protondrive-client
+APPID := io.github.protondriveclient.ProtonDriveClient
+GEN   := debian/generated
+
+%:
+	dh $@ --with python3
+
+override_dh_auto_clean:
+	rm -rf $(GEN)
+
+override_dh_auto_configure:
+
+override_dh_auto_build:
+	cd vendor && sha256sum -c proton-drive.sha256
+	mkdir -p $(GEN)
+	sed 's|@SYNCD@|/usr/bin/protondrive-syncd|' \
+	  data/dbus/$(APPID).Daemon.service.in > $(GEN)/$(APPID).Daemon.service
+	sed 's|@SYNCD@|/usr/bin/protondrive-syncd|' \
+	  data/systemd/protondrive-syncd.service.in > $(GEN)/protondrive-syncd.service
+	desktop-file-validate data/$(APPID).desktop
+	# No public homepage yet; add <url type="homepage"> and drop the override once there is one.
+	appstreamcli validate --no-net --explain --override=url-homepage-missing=info \
+	  data/$(APPID).metainfo.xml
+
+# Unit tests need pytest and a display; run them with `make test` in the source tree.
+override_dh_auto_test:
+
+override_dh_auto_install:
+	# Python package
+	install -d $(PKG)/usr/lib/python3/dist-packages
+	cp -r src/protondrive_client $(PKG)/usr/lib/python3/dist-packages/
+	find $(PKG)/usr/lib/python3/dist-packages -name __pycache__ -prune -exec rm -rf {} +
+	install -D -m 755 debian/bin/protondrive-client $(PKG)/usr/bin/protondrive-client
+	install -D -m 755 debian/bin/protondrive-syncd $(PKG)/usr/bin/protondrive-syncd
+	# Bundled CLI
+	install -D -m 755 vendor/proton-drive $(PKG)/usr/lib/protondrive-client/proton-drive
+	install -D -m 644 vendor/proton-drive.version \
+	  $(PKG)/usr/lib/protondrive-client/proton-drive.version
+	# Data
+	install -D -m 644 data/styles/style.css $(PKG)/usr/share/protondrive-client/styles/style.css
+	cp -r data/icons $(PKG)/usr/share/protondrive-client/
+	install -D -m 644 data/icons/hicolor/scalable/apps/$(APPID).svg \
+	  $(PKG)/usr/share/icons/hicolor/scalable/apps/$(APPID).svg
+	install -D -m 644 data/icons/hicolor/symbolic/apps/$(APPID)-symbolic.svg \
+	  $(PKG)/usr/share/icons/hicolor/symbolic/apps/$(APPID)-symbolic.svg
+	install -D -m 644 data/$(APPID).desktop $(PKG)/usr/share/applications/$(APPID).desktop
+	install -D -m 644 data/$(APPID).metainfo.xml $(PKG)/usr/share/metainfo/$(APPID).metainfo.xml
+	install -D -m 644 $(GEN)/$(APPID).Daemon.service \
+	  $(PKG)/usr/share/dbus-1/services/$(APPID).Daemon.service
+	install -D -m 644 $(GEN)/protondrive-syncd.service \
+	  $(PKG)/usr/lib/systemd/user/protondrive-syncd.service
+
+override_dh_installman:
+	dh_installman data/man/protondrive-client.1 data/man/protondrive-syncd.1
+
+override_dh_installdocs:
+	dh_installdocs README.md docs/ARCHITECTURE.md docs/CLI-NOTES.md
+
+override_dh_strip:
+	dh_strip --exclude=proton-drive
+
+override_dh_dwz:
+	dh_dwz --exclude=proton-drive
+
+# Don't enable the user unit for every user at install time: the service is started on
+# demand by D-Bus activation, per user (users may still `systemctl --user enable` it).
+override_dh_installsystemduser:

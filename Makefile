@@ -6,7 +6,7 @@ export PYTHONPATH := src
 export PDC_CLI := $(CURDIR)/vendor/proton-drive
 
 .PHONY: help venv test test-integration lint fmt vendor-check run-ui run-service run-demo \
-        screenshots dev-install dev-uninstall clean
+        screenshots dev-install dev-uninstall deb clean
 
 help:
 	@echo "venv              create .venv (uses system PyGObject)"
@@ -20,6 +20,7 @@ help:
 	@echo "screenshots       render UI screenshots headlessly into build/screenshots"
 	@echo "dev-install       install D-Bus activation + systemd user unit pointing at this checkout"
 	@echo "dev-uninstall     remove them again"
+	@echo "deb               build the .deb into build/deb and run lintian"
 
 venv:
 	python3 -m venv --system-site-packages .venv
@@ -74,6 +75,12 @@ dev-uninstall:
 	-systemctl --user stop protondrive-syncd.service
 	rm -f $(DBUS_DIR)/$(DBUS_FILE) $(UNIT_DIR)/protondrive-syncd.service
 	systemctl --user daemon-reload
+
+deb: vendor-check
+	dpkg-buildpackage -us -uc -b
+	mkdir -p build/deb
+	mv ../protondrive-client_$$(dpkg-parsechangelog -S Version)_* build/deb/
+	lintian --info build/deb/*.changes
 
 clean:
 	rm -rf build dist *.egg-info .pytest_cache .ruff_cache

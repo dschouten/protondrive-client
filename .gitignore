@@ -15,3 +15,5 @@ debian/protondrive-client/
 debian/files
 debian/*.substvars
 debian/*.log
+debian/generated/
+debian/debhelper-build-stamp

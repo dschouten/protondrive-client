@@ -1,0 +1,31 @@
+Source: protondrive-client
+Section: net
+Priority: optional
+Maintainer: Doug Schouten <3535149+dschouten@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+               dh-python,
+               python3,
+               desktop-file-utils,
+               appstream
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: protondrive-client
+Architecture: amd64
+Depends: ${misc:Depends},
+         ${python3:Depends},
+         ${shlibs:Depends},
+         python3 (>= 3.12),
+         python3-gi,
+         gir1.2-gtk-4.0,
+         gir1.2-adw-1 (>= 1.6),
+         dbus-user-session | default-dbus-session-bus
+Description: unofficial GNOME client for Proton Drive
+ A simple file browser in the style of GNOME Files for Proton Drive: browse,
+ upload, download, rename, move, trash and restore files, with drag and drop.
+ Files can be opened in any application; saved changes are uploaded back as new
+ revisions. Chosen folders can be kept as a read-only local mirror that Files
+ and other applications' Open dialogs can use.
+ .
+ Built on Proton's official proton-drive command-line tool, which is bundled.
+ Not made or endorsed by Proton AG.

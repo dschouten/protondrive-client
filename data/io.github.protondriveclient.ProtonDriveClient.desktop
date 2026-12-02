@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Proton Drive Client
+GenericName=Cloud Storage Browser
+Comment=Browse and transfer files in your Proton Drive (unofficial client)
+Exec=protondrive-client
+Icon=io.github.protondriveclient.ProtonDriveClient
+Terminal=false
+Categories=Network;FileTransfer;GTK;
+Keywords=Proton;Drive;cloud;storage;files;sync;mirror;
+StartupNotify=true
+StartupWMClass=io.github.protondriveclient.ProtonDriveClient

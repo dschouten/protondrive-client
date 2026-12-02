@@ -1,0 +1,4 @@
+#!/usr/bin/python3
+from protondrive_client.service.main import main
+
+main()

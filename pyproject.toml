@@ -4,9 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "protondrive-client"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Unofficial GNOME client for Proton Drive, built on the official proton-drive CLI"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 # PyGObject (GTK4/libadwaita) comes from the system packages
 # (python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1), not from PyPI.

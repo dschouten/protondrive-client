@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.protondriveclient.ProtonDriveClient</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Proton Drive Client</name>
+  <summary>Browse and transfer files in your Proton Drive</summary>
+  <developer id="io.github.protondriveclient">
+    <name>Doug Schouten</name>
+  </developer>
+  <description>
+    <p>
+      An unofficial GNOME client for Proton Drive, built on Proton's official
+      proton-drive command-line tool. It is not made or endorsed by Proton AG.
+    </p>
+    <ul>
+      <li>A simple file browser in the style of GNOME Files, with drag and drop</li>
+      <li>Upload, download, rename, move, trash and restore files and folders</li>
+      <li>Open a Drive file in any app; saved changes upload back automatically</li>
+      <li>A read-only local mirror of chosen folders, usable from Files and from other
+        applications' Open dialogs</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.protondriveclient.ProtonDriveClient.desktop</launchable>
+  <provides>
+    <binary>protondrive-client</binary>
+    <dbus type="user">io.github.protondriveclient.ProtonDriveClient.Daemon</dbus>
+  </provides>
+  <requires>
+    <internet>always</internet>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-01">
+      <description>
+        <p>First release: browsing, file operations, transfers, open and edit, read-only
+          mirror, first-run setup and preferences.</p>
+      </description>
+    </release>
+  </releases>
+</component>

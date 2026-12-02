@@ -1,0 +1,32 @@
+.TH PROTONDRIVE-SYNCD 1 "December 2026" "protondrive-client 0.1.0" "User Commands"
+.SH NAME
+protondrive-syncd \- background service of protondrive-client
+.SH SYNOPSIS
+.B protondrive-syncd
+.SH DESCRIPTION
+.B protondrive-syncd
+is a per-user service that runs the bundled
+.B proton-drive
+CLI on behalf of
+.BR protondrive-client (1):
+it lists folders, performs file operations and transfers, uploads saved edits and keeps
+the read-only mirror up to date. It runs as the logged-in user and is normally started on
+demand through D-Bus activation as the systemd user unit
+.BR protondrive-syncd.service .
+.SH ENVIRONMENT
+.TP
+.B PDC_LOG_LEVEL
+DEBUG, INFO (default) or WARNING.
+.SH FILES
+.TP
+.I ~/.config/protondrive-client/config.toml
+Settings.
+.TP
+.I ~/.cache/protondrive-client/
+Metadata cache and copies of files opened for editing.
+.TP
+.I ~/.local/share/protondrive-client/mirror.sqlite
+State of the read-only mirror.
+.SH SEE ALSO
+.BR protondrive-client (1),
+.BR journalctl (1)

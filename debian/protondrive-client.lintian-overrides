@@ -1,0 +1,11 @@
+# The bundled proton-drive CLI is a prebuilt, Bun-compiled executable from Proton
+# (pinned by checksum in vendor/). Its program is appended to the ELF file, so it must not
+# be stripped; and its build flags and embedded libraries are Proton's, not ours.
+protondrive-client: unstripped-binary-or-object [usr/lib/protondrive-client/proton-drive]
+protondrive-client: hardening-no-pie [usr/lib/protondrive-client/proton-drive]
+protondrive-client: hardening-no-relro [usr/lib/protondrive-client/proton-drive]
+protondrive-client: hardening-no-bindnow [usr/lib/protondrive-client/proton-drive]
+protondrive-client: embedded-library libjpeg [usr/lib/protondrive-client/proton-drive]
+# The only AppStream finding is the missing homepage URL: the project has no public
+# homepage yet (see debian/rules).
+protondrive-client: appstream-metadata-validation-failed *
