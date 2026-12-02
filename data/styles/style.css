@@ -1,0 +1,116 @@
+/* protondrive-client theme: libadwaita with Proton purple as the accent.
+ *
+ * Contrast (WCAG): white on #6d4aff 5.15:1; #6d4aff text on light 5.15:1;
+ * #a996ff text on dark 6.74:1.
+ */
+
+/* Named colours, for themes that use @accent_bg_color instead of CSS variables. */
+@define-color accent_bg_color #6d4aff;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #6d4aff;
+
+:root {
+  --pdc-purple: #6d4aff;
+  --accent-bg-color: var(--pdc-purple);
+  --accent-fg-color: #ffffff;
+  --accent-color: #6d4aff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-color: #a996ff;
+  }
+}
+
+/* Selection in the file views and sidebar uses a purple tint (Files uses neutral grey;
+ * this is what makes the window recognisable at a glance). */
+gridview > child:selected,
+columnview > listview > row:selected,
+.navigation-sidebar > row:selected {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 22%, transparent);
+  /* Some themes force white text on selection (expecting a solid highlight). */
+  color: var(--window-fg-color);
+}
+
+gridview > child:selected:hover,
+columnview > listview > row:selected:hover,
+.navigation-sidebar > row:selected:hover {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
+}
+
+.navigation-sidebar > row:selected image {
+  color: var(--accent-color);
+}
+
+/* Optional subtle header tint (Preferences → header tint). */
+window.pdc-tint headerbar {
+  background-color: color-mix(in srgb, var(--headerbar-bg-color) 93%, var(--pdc-purple));
+}
+
+window.pdc-tint .sidebar-pane headerbar,
+window.pdc-tint .sidebar-pane {
+  background-color: color-mix(in srgb, var(--sidebar-bg-color) 95%, var(--pdc-purple));
+}
+
+/* Grid view items, Files-style. */
+gridview.pdc-grid {
+  padding: 12px;
+}
+
+gridview.pdc-grid > child {
+  padding: 6px 4px;
+  border-radius: 12px;
+  margin: 2px;
+}
+
+.pdc-grid-label {
+  margin-top: 4px;
+}
+
+/* Path bar: a rounded, entry-like strip of segment buttons, as in Files. */
+.pdc-pathbar {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 9px;
+  padding: 0 4px;
+  min-height: 34px;
+}
+
+.pdc-pathbar button.flat {
+  padding: 2px 8px;
+  min-height: 26px;
+  border-radius: 6px;
+}
+
+.pdc-pathbar button.pdc-current {
+  font-weight: bold;
+}
+
+.pdc-pathbar .pdc-sep {
+  opacity: 0.45;
+  margin: 0 1px;
+}
+
+.pdc-pathbar .pdc-segment-icon {
+  color: var(--accent-color);
+}
+
+/* List view details. */
+columnview .pdc-dim {
+  opacity: 0.7;
+  font-feature-settings: "tnum";
+}
+
+/* Suggested-action buttons (Sign In, Try Again): some themes hard-code their own colour. */
+button.suggested-action {
+  background-color: var(--accent-bg-color);
+  background-image: none;
+  color: var(--accent-fg-color);
+}
+
+button.suggested-action:hover {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 88%, white);
+}
+
+button.suggested-action:active {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 85%, black);
+}

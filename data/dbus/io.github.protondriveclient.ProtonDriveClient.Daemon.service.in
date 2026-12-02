@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=io.github.protondriveclient.ProtonDriveClient.Daemon
+Exec=@SYNCD@
+SystemdService=protondrive-syncd.service

@@ -26,6 +26,15 @@ make test
 make lint
 ```
 
+Run it from the checkout:
+
+```sh
+make run-ui        # UI; starts the background service itself if needed
+make dev-install   # optional: let D-Bus/systemd start the service on demand
+make run-demo      # UI + service against an in-memory demo drive (no account)
+make screenshots   # render UI screenshots headlessly into build/screenshots
+```
+
 Integration tests use a real Proton Drive account and work in a temporary test folder:
 
 ```sh

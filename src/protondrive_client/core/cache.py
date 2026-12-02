@@ -122,6 +122,12 @@ class MetadataCache:
             r[0] for r in self.db.execute("SELECT location FROM listing_items WHERE uid=?", (uid,))
         ]
 
+    def uid_for_location(self, child_location: str) -> str | None:
+        r = self.db.execute(
+            "SELECT uid FROM listing_items WHERE child_location=? LIMIT 1", (child_location,)
+        ).fetchone()
+        return r[0] if r else None
+
     def locations(self) -> list[str]:
         return [r[0] for r in self.db.execute("SELECT location FROM listings")]
 

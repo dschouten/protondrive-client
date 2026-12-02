@@ -4,13 +4,36 @@ Observed with `cli-drive@0.9.0+75612299` (Drive SDK `js@0.22.2`). The CLI's JSON
 error text and progress text are **not** a documented stable interface; re-check these notes
 whenever the pinned version in `vendor/` changes.
 
+## REPL mode (used for all metadata commands)
+
+Running `proton-drive` with **no arguments** starts a REPL that keeps one session open:
+
+- It prints the prompt `proton-drive> ` on stdout, reads one command per line, writes the
+  command's output, then prints the prompt again. The prompt marks the end of each output.
+- Lines are split like a POSIX shell: single quotes are literal, double quotes allow `\"`.
+  Arguments are sent single-quoted (`'` becomes `'"'"'`), so `\/` escapes survive.
+  Arguments containing newlines can't be sent.
+- Ordinary errors go to stderr and the REPL continues. Fatal errors (e.g. network
+  `TypeError: Unable to connect`) print a stack trace and **end the process**; it must be
+  restarted.
+- `exit`/`quit` or EOF ends it (exit code 2).
+- Each command takes **~0.2–0.4 s** instead of 2–5 s for a fresh process; startup to the
+  first prompt is ~1.3 s. A full walk of ~50 folders took 53 s instead of 188 s.
+- Results reflect remote changes immediately (listings query the server); changes made by
+  other processes or devices show up on the next command.
+- Only transfer commands can prompt (conflict resolution), which would read the *next*
+  command as the answer. Transfers therefore never run in the REPL.
+
 ## Invocation
 
 - Paths are POSIX-style. `/` lists top-level sections (`/my-files`, `/shared-with-me`,
   `/trash`, `/devices`, `/shared-by-me`, `/albums`, `/photos`, …); the root folder is
   `/my-files`.
-- A `/` inside a name is escaped as `\/`. Where a name can't be decrypted or collides, the
-  node UID can be used as a path segment.
+- A `/` inside a name is escaped as `\/`.
+- **Any segment that looks like a node UID is looked up directly** by UID, regardless of
+  its position (`/my-files/<uid>` works for a node at any depth). The client addresses
+  nodes this way everywhere except Trash.
+- Trash only resolves **names**: `/trash/<uid>` fails with `Trashed node not found`.
 - `-j/--json` gives JSON on stdout. Short command names work (`fs ls`).
 - `fs list` accepts exactly **one** path. There is no recursive listing.
 
@@ -34,7 +57,11 @@ whenever the pinned version in `vendor/` changes.
 ## Errors
 
 - Ordinary errors: a plain-text message on **stderr**, exit code 1
-  (e.g. `Node not found: <name>`). No machine-readable error codes.
+  (e.g. `Node not found: <name>`). No machine-readable error codes. Known messages:
+  - not signed in: `You need to login first`
+  - missing node: `Node not found: <name>`, `Trashed node not found`
+  - network (a crash, on stdout): `TypeError: Unable to connect. Is the computer able to
+    access the url?` with `code: "ConnectionRefused"` and similar
 - Crashes (e.g. the lock error below): a stack trace on **stdout**, exit code 1, even with
   `--json`. Treat any non-JSON stdout as a crash.
 - Usage errors print the usage text and exit 1.
@@ -68,14 +95,28 @@ whenever the pinned version in `vendor/` changes.
   is recursive in one call; re-running with `-d merge -f skip` skips existing names (by name,
   not content).
 - Downloads do **not** preserve modification time (local mtime = download time).
-- Progress is printed only when stdout is a terminal, as redrawn lines like
-  `Uploaded 0 | Queued 1` and `30.10% big.bin (28.61 MiB)`. With `--json` or a pipe, only the
-  final summary appears.
+- Progress is printed only when stdout is a terminal **and `--json` is not given**, as
+  redrawn blocks (every 80 ms) of a summary line and one line per active item:
+  `ℹ Uploaded 0 | Queued 1` / `⠙ 30.10% big.bin (28.61 MiB)`. Items disappear from the block
+  when finished.
+- Transfers therefore run in a pseudo-terminal without `--json`, and the plain-text summary
+  is parsed:
+
+  ```
+  Transfer summary:
+    Uploaded: 2 items (5.72 MiB)
+    Skipped: 1 items
+    - name (uid)
+    Failed: 1 items
+    - name (uid): Error: message
+  ```
 
 ## Sign-in and state
 
-- `auth login` opens a browser (sign-in can complete on another device); the session is
-  stored in the OS secret store.
+- `auth login` opens a browser (sign-in can complete on another device); with `--json` it
+  prints `{"signInUrl": "..."}` so a GUI can offer the link. The session is stored in the OS
+  secret store, independent of `XDG_*` directories.
+- Crash reports and metrics follow the Proton account's telemetry setting.
 - State: `~/.cache/proton-drive-cli/` (encrypted SQLite caches),
   `~/.local/share/proton-drive-cli/` (client ID, event cursors).
 - `version` also reports whether a newer release exists.

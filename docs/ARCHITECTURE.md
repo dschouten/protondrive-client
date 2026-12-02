@@ -32,8 +32,10 @@ makes `stat`/`readdir` unusable and risks freezing other apps) and two-way folde
 (conflict handling and local change detection are the hardest parts of a sync engine;
 writes go through the UI instead, where errors and conflicts can be shown).
 
-Identifiers: app ID and D-Bus bus name `io.github.protondriveclient.ProtonDriveClient`,
-object path `/io/github/protondriveclient/ProtonDriveClient`.
+Identifiers: app ID `io.github.protondriveclient.ProtonDriveClient` (window, desktop file,
+icon). The service can't share it (GTK claims the app ID on the bus for the window), so it
+uses bus name and interface `io.github.protondriveclient.ProtonDriveClient.Daemon`, object
+path `/io/github/protondriveclient/ProtonDriveClient/Daemon`.
 
 ## Package layout
 
@@ -52,16 +54,25 @@ object path `/io/github/protondriveclient/ProtonDriveClient`.
 move, trash, restore, delete, empty trash, sign-in status. Nothing outside this layer knows a
 CLI exists, so a different engine can replace it (see *Contingency* below).
 
-- `ProtonCliBackend` drives the CLI. It must handle these CLI behaviours (details in
-  [CLI-NOTES.md](CLI-NOTES.md)):
-  - items are addressed by **path** (`/my-files/a/b`), with `/` inside names escaped as `\/`;
+- `ProtonCliBackend` drives the CLI in two ways:
+  - **metadata and quick changes** (list, info, size, mkdir, rename, move, trash, restore,
+    delete) go to a small pool of persistent **REPL workers** (`proton-drive` with no
+    arguments): one session, ~0.2–0.4 s per command instead of 2–5 s per process;
+  - **transfers, empty-trash and sign-in** run as one-shot processes, transfers inside a
+    pseudo-terminal so the CLI prints progress.
+
+  It must handle these CLI behaviours (details in [CLI-NOTES.md](CLI-NOTES.md)):
+  - items are addressed by **path**; the client uses UID paths (`/my-files/<uid>`, valid at
+    any depth) everywhere except Trash, which only resolves names (`/` escaped as `\/`);
   - errors are plain text on stderr with exit code 1; crashes print stack traces to stdout,
     so any non-JSON stdout counts as a crash; errors are classified by matching known messages;
   - a conflict strategy is **always** passed and stdin is closed, so the CLI never waits on
     a prompt;
   - uploads report only counts, so the destination folder is re-listed to learn the new ID;
-  - progress is only printed to a terminal, so transfers run in a pseudo-terminal and the
-    `NN.NN% name` lines are parsed; all other calls use plain pipes with `--json`;
+  - progress is only printed to a terminal and never with `--json`, so transfers run in a
+    pseudo-terminal without `--json`; the progress lines and the plain-text summary are
+    parsed; all other calls use `--json`;
+  - a REPL worker dies on fatal errors (e.g. network loss) and is restarted on next use;
   - the CLI version is checked at startup, with a warning if its JSON looks unfamiliar.
 - `FakeBackend` is an in-memory drive for tests.
 
@@ -70,11 +81,14 @@ CLI location, in order: `PDC_CLI` environment variable (development), then the b
 
 ### Job queue
 
-- A pool of up to **3** concurrent CLI processes. Starts are spaced at least **1 s** apart,
-  because simultaneous starts crash on the CLI's internal database lock; a lock crash is
-  retried automatically.
-- Four priorities: **browsing > file operations > transfers > background sync**, so browsing
-  never waits behind a large transfer.
+- Two resources: **REPL workers** (default 2) and **one-shot processes** (default 2
+  transfers, plus one slot reserved for sign-in). Process starts are spaced at least **1 s**
+  apart, because simultaneous starts crash on the CLI's internal database lock; a lock
+  crash is retried automatically.
+- Four priorities: **browsing > file operations > transfers > background sync**. Per-priority
+  limits keep background sync from ever occupying every REPL worker, and transfers never use
+  REPL workers, so browsing stays responsive.
+- Pending duplicate requests (e.g. two refreshes of the same folder) are merged.
 - Cancelling terminates the CLI process. Retries use backoff.
 
 ### Metadata cache
@@ -99,8 +113,17 @@ closed, and notifications come from one place.
 
 - Methods: `List`, `Refresh`, `Upload`, `Download`, `Mkdir`, `Rename`, `Move`, `Trash`,
   `Restore`, `Delete`, `EmptyTrash`, `OpenForEdit`, `CancelJob`, `SyncNow`, `GetStatus`.
-- Signals: `JobProgress`, `JobFinished`, `NodesChanged`, `StatusChanged`
-  (online / offline / needs sign-in / syncing).
+- Methods currently implemented: `GetStatus`, `List`, `Refresh`, `Mkdir`, `Rename`, `Move`,
+  `Trash`, `Restore`, `Delete`, `EmptyTrash`, `Upload`, `Download`, `SignIn`, `CancelJob`,
+  `GetJobs`. `OpenForEdit` (phase 7) and `SyncNow` (phase 6) are added with their features.
+- Signals: `StatusChanged` (starting / online / offline / signed-out / signing-in / error),
+  `NodesChanged(location)` (`*` = everything), `ListFailed(location, kind, message)`,
+  `JobAdded`, `JobProgress`, `JobFinished`.
+- After every change the service refreshes the affected listings (found through the cache:
+  which listings contain the node, and its parent folder), so the UI updates by itself.
+- Offline: the service probes every 30 s and announces `NodesChanged("*")` when back.
+- Desktop notifications are sent only when the window isn't running (transfer finished
+  after the window was closed; sign-in needed).
 
 **Sign-in** runs the CLI's browser-based `auth login`. The app never sees credentials;
 the CLI keeps its session in the GNOME Keyring.
@@ -157,9 +180,12 @@ Goal: look and behave like a stripped-down GNOME Files; the purple accent tells 
   running. It opens a compact popover with one line per transfer (name, thin progress bar,
   cancel). Errors turn the ring into a warning icon with Retry in the popover. Completion
   shows a short message at the bottom of the window. Zero space when idle.
-- **Colour:** Proton brand purple (≈ #6D4AFF, to be verified) as the libadwaita accent:
-  selection, sidebar, suggested buttons, progress, focus rings. Purple folder icons; optional
-  subtle header tint; a lighter shade in dark mode.
+- **Colour:** Proton purple #6D4AFF (the widely cited brand value; Proton publishes no
+  official hex) as the accent: selection, sidebar, suggested buttons, progress, focus rings.
+  Purple folder icons; optional subtle header tint; #A996FF for accent text in dark mode
+  (contrast 6.7:1). The stylesheet is loaded one level above USER priority, because a theme
+  installed in `~/.config/gtk-4.0/gtk.css` would otherwise replace the accent; it only sets
+  accent-related rules, so the rest of the user's theme applies.
 - **Branding:** an original purple icon, not Proton's logo. The About dialog states that this
   is an unofficial client.
 

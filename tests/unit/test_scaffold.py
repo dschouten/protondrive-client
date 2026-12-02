@@ -8,11 +8,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_app_id_has_no_placeholder():
     assert "<" not in protondrive_client.APP_ID
-    assert protondrive_client.DBUS_NAME == protondrive_client.APP_ID
+    assert protondrive_client.DBUS_NAME.startswith(protondrive_client.APP_ID + ".")
 
 
 def test_dbus_path_matches_app_id():
-    expected = "/" + protondrive_client.APP_ID.replace(".", "/")
+    expected = "/" + protondrive_client.DBUS_NAME.replace(".", "/")
     assert expected == protondrive_client.DBUS_PATH
 
 

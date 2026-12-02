@@ -5,11 +5,11 @@ Each phase ends with something working and tested, followed by a check-in before
 | Phase | Status |
 |---|---|
 | 0. Project setup | ✅ done |
-| 1. CLI wrapper and job queue | ⏳ next |
-| 2. Metadata cache and config | |
-| 3. Background service and D-Bus API | |
-| 4. UI browsing (read-only) | |
-| 5. File operations and transfers | |
+| 1. CLI wrapper and job queue | ✅ done |
+| 2. Metadata cache and config | ✅ done |
+| 3. Background service and D-Bus API | ✅ done |
+| 4. UI browsing (read-only) | ✅ done, awaiting review |
+| 5. File operations and transfers | ⏳ next |
 | 6. Mirror engine | |
 | 7. Open/edit round-trip | |
 | 8. First-run setup and preferences | |
