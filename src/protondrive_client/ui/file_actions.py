@@ -7,6 +7,7 @@ gathers the user's intent (selection, dialogs, drops) and reports outcomes.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 DRAG_PREFIX = "pdc-items:"
+SLOW_OPEN_MS = 5000  # after this, say in words that we're still waiting
 
 
 def _plural(n: int, word: str) -> str:
@@ -34,7 +36,8 @@ class FileActions:
         self.win = win
         self.client = win.client
         self.requests: dict[str, tuple[str, tuple, str]] = {}
-        self.pending_open: set[str] = set()
+        self.pending_open: dict[str, NodeItem] = {}  # job id -> item being opened
+        self._opening: dict[str, dict] = {}  # item uid -> {"item", "timer", "toast"}
         self.pending_trash: dict[str, list[str]] = {}  # job -> names (for Undo)
         self.mirror_on = False
         self._popover: Gtk.PopoverMenu | None = None
@@ -177,15 +180,61 @@ class FileActions:
             self.activate_item(sel[0])
 
     def open_file(self, item: NodeItem) -> None:
+        if item.uid in self._opening:
+            return  # already on its way (e.g. an impatient second double-click)
+        # Immediate, local feedback before any reply from the service.
+        item.opening = True
+        self.win.busy.set(f"open:{item.uid}", True)
+        self.win.toasts.set_cursor_from_name("progress")
+        entry = {"item": item, "toast": None}
+        entry["timer"] = GLib.timeout_add(SLOW_OPEN_MS, self._slow_open, item.uid)
+        self._opening[item.uid] = entry
+
         def done(job_id, error):
             if error is not None:
+                self._open_finished(item.uid)
                 self.win.toast(f"Couldn't open “{item.name}”")
                 return
-            self.pending_open.add(job_id)
+            self.pending_open[job_id] = item
 
         self.client.open_for_edit(item.location, done)
 
+    def _slow_open(self, uid: str) -> bool:
+        entry = self._opening.get(uid)
+        if entry is not None:
+            entry["timer"] = None
+            toast = Adw.Toast(
+                title=GLib.markup_escape_text(
+                    f"Opening “{entry['item'].name}”… waiting for Proton Drive"
+                ),
+                timeout=0,
+            )
+            entry["toast"] = toast
+            self.win.toasts.add_toast(toast)
+        return False
+
+    def _open_finished(self, uid: str) -> None:
+        entry = self._opening.pop(uid, None)
+        if entry is None:
+            return
+        entry["item"].opening = False
+        if entry["timer"] is not None:
+            GLib.source_remove(entry["timer"])
+        if entry["toast"] is not None:
+            entry["toast"].dismiss()
+        self.win.busy.set(f"open:{uid}", False)
+        if not self._opening:
+            self.win.toasts.set_cursor(None)
+
+    def reset_opening(self) -> None:
+        """Forget pending opens (e.g. the background service restarted)."""
+        for uid in list(self._opening):
+            self._open_finished(uid)
+        self.pending_open.clear()
+
     def _launch(self, path: str) -> None:
+        if os.environ.get("PDC_SCREENSHOT"):
+            return  # headless screenshot runs never start other apps
         launcher = Gtk.FileLauncher(file=Gio.File.new_for_path(path))
 
         def done(lnch, res):
@@ -344,11 +393,8 @@ class FileActions:
     def _on_job_finished(self, job: dict) -> None:
         """Jobs shown in the transfer indicator."""
         jid, state, kind = job.get("id"), job.get("state"), job.get("kind")
-        if jid in self.pending_open:
-            self.pending_open.discard(jid)
-            if state == "done" and job.get("result"):
-                self._launch(job["result"])
-            return
+        if kind == "open":
+            return  # handled in _on_any_job_finished
         if state == "done" and kind in ("upload", "download") and jid in self.requests:
             title = (
                 job.get("title", "")
@@ -363,6 +409,15 @@ class FileActions:
     def _on_any_job_finished(self, job: dict) -> None:
         """Quick operations not shown in the indicator: report failures, offer Undo."""
         jid, state, kind = job.get("id"), job.get("state"), job.get("kind")
+        if jid in self.pending_open:
+            item = self.pending_open.pop(jid)
+            self._open_finished(item.uid)
+            if state == "done" and job.get("result"):
+                self._launch(job["result"])
+            elif state == "failed":
+                msg = job.get("error_message") or "Something went wrong"
+                self.win.toast(f"Couldn't open “{item.name}”: {msg}")
+            return
         if kind in VISIBLE_KINDS:
             return
         if state == "failed":

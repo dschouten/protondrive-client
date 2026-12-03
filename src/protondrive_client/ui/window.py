@@ -11,6 +11,7 @@ from typing import Any
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from ..core import paths as P
+from .busybar import BusyBar
 from .client import DaemonClient
 from .file_actions import FileActions
 from .items import (
@@ -75,6 +76,37 @@ def trail_from_text(text: str) -> Trail | None:
     for i, name in enumerate(rest):
         trail.append((name, P.join_segments([section, *rest[: i + 1]])))
     return trail
+
+
+def _icon_with_spinner(size: int) -> Gtk.Overlay:
+    """An item icon with a small spinner in its corner, shown while the item is opening."""
+    overlay = Gtk.Overlay(child=Gtk.Image(pixel_size=size), halign=Gtk.Align.CENTER)
+    spin = max(12, size // 3)
+    spinner = Adw.Spinner(
+        width_request=spin,
+        height_request=spin,
+        visible=False,
+        halign=Gtk.Align.END,
+        valign=Gtk.Align.END,
+        css_classes=["pdc-item-spinner"],
+    )
+    overlay.add_overlay(spinner)
+    overlay._pdc_spinner = spinner
+    return overlay
+
+
+def _bind_spinner(li, item, icon: Gtk.Overlay) -> None:
+    _unbind_spinner(li)
+    li._pdc_binding = item.bind_property(
+        "opening", icon._pdc_spinner, "visible", GObject.BindingFlags.SYNC_CREATE
+    )
+
+
+def _unbind_spinner(li) -> None:
+    binding = getattr(li, "_pdc_binding", None)
+    if binding is not None:
+        binding.unbind()
+        li._pdc_binding = None
 
 
 class MainWindow(Adw.ApplicationWindow):
@@ -256,7 +288,11 @@ class MainWindow(Adw.ApplicationWindow):
         spinner_box = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
         spinner_box.append(Adw.Spinner(width_request=48, height_request=48))
         self.stack.add_named(spinner_box, "loading")
-        tv.set_content(self.stack)
+        # The busy bar floats over the top edge of the file area (no layout shift).
+        self.busy = BusyBar()
+        content = Gtk.Overlay(child=self.stack)
+        content.add_overlay(self.busy)
+        tv.set_content(content)
         self._update_view_button()
         return tv
 
@@ -265,7 +301,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         def setup(_f, li):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, width_request=104)
-            box.append(Gtk.Image(pixel_size=64))
+            box.append(_icon_with_spinner(64))
             box.append(
                 Gtk.Label(
                     wrap=True,
@@ -282,14 +318,16 @@ class MainWindow(Adw.ApplicationWindow):
         def bind(_f, li):
             item: NodeItem = li.get_item()
             box = li.get_child()
-            img, label = box.get_first_child(), box.get_last_child()
-            img.set_from_gicon(item.gicon())
+            icon, label = box.get_first_child(), box.get_last_child()
+            icon.get_child().set_from_gicon(item.gicon())
+            _bind_spinner(li, item, icon)
             label.set_label(item.name)
             box.set_tooltip_text(item.name)
             box._pdc_item = item  # lets context menus and drops find the item
 
         factory.connect("setup", setup)
         factory.connect("bind", bind)
+        factory.connect("unbind", lambda _f, li: _unbind_spinner(li))
         self.grid = Gtk.GridView(
             model=self.selection,
             factory=factory,
@@ -318,18 +356,20 @@ class MainWindow(Adw.ApplicationWindow):
 
             def setup(_f, li):
                 box = Gtk.Box(spacing=10)
-                box.append(Gtk.Image(pixel_size=24))
+                box.append(_icon_with_spinner(24))
                 box.append(Gtk.Label(xalign=0, ellipsize=3, hexpand=True))
                 li.set_child(box)
 
             def bind(_f, li):
                 item, box = li.get_item(), li.get_child()
-                box.get_first_child().set_from_gicon(item.gicon())
+                box.get_first_child().get_child().set_from_gicon(item.gicon())
+                _bind_spinner(li, item, box.get_first_child())
                 box.get_last_child().set_label(item.name)
                 box._pdc_item = item
 
             f.connect("setup", setup)
             f.connect("bind", bind)
+            f.connect("unbind", lambda _f, li: _unbind_spinner(li))
             return f
 
         def text_factory(attr: str, xalign: float):
@@ -544,6 +584,13 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _update_view(self):
         self._update_banner()
+        first_load = (
+            self._listed_at == 0
+            and not self._list_error
+            and not self._service_down
+            and self._status.get("state") in ("starting", "online")
+        )
+        self.busy.set("load", first_load)
         if self._service_down:
             return self._show_status(
                 "dialog-warning-symbolic",
@@ -748,6 +795,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._update_view()
 
     def _on_owner_changed(self, owner):
+        self.actions.reset_opening()
         if owner:
             self._service_down = False
             self.client.get_status(self._on_status_reply)

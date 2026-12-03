@@ -225,3 +225,20 @@ def test_env_cli_override(monkeypatch):
     monkeypatch.setenv("PDC_CLI", str(FAKE_CLI))
     assert find_cli() == FAKE_CLI
     assert os.access(find_cli(), os.X_OK)
+
+
+def test_warm_up_starts_idle_workers_ahead_of_use():
+    async def main():
+        b = backend(repl_workers=2)
+        assert not any(w.alive for w in b._workers)
+        await b.warm_up()
+        alive = [w.alive for w in b._workers]
+        pids = {w._proc.pid for w in b._workers}
+        await b.list("/my-files")  # served by an already-running worker: no new process
+        same = {w._proc.pid for w in b._workers} == pids
+        idle = b._idle.qsize()
+        await b.close()
+        return alive, same, idle
+
+    alive, same, idle = run(main())
+    assert alive == [True, True] and same and idle == 2

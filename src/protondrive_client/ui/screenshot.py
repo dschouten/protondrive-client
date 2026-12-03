@@ -80,6 +80,8 @@ def schedule_screenshot(win, prefix: str) -> None:
         "openpopover": lambda: win.actions.indicator.popup(),
         "mirror": lambda: win.client.set_config({"mirror_folders": ["/my-files"]}),
         "closedialog": lambda: _close_dialogs(win),
+        "openfile": lambda: _open_first_file(win),
+        "wait": lambda: None,
         "trashsel": lambda: (win.selection.select_item(2, True), win.actions.trash()),
         "newfolder": lambda: win.actions.start("Mkdir", (win.location, "Projects"), "(ss)"),
     }
@@ -134,3 +136,11 @@ def _close_dialogs(win) -> None:
     while dialog is not None:
         dialog.force_close()
         dialog = win.get_visible_dialog()
+
+
+def _open_first_file(win) -> None:
+    for i in range(win.sort_model.get_n_items()):
+        item = win.sort_model.get_item(i)
+        if not item.is_folder:
+            win.actions.activate_item(item)
+            return

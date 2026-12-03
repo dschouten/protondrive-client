@@ -71,6 +71,34 @@ class ProtonCliBackend(DriveBackend):
         for w in self._workers:
             self._idle.put_nowait(w)
 
+    async def warm_up(self) -> None:
+        """Start idle REPL workers that aren't running yet and let each make one request, so
+        the first user actions don't pay the CLI's start-up and session-setup cost. Busy
+        workers are left alone; failures are ignored."""
+        idle = []
+        while not self._idle.empty():
+            idle.append(self._idle.get_nowait())
+        # Put live ones straight back so browsing can use them meanwhile.
+        cold = []
+        for w in idle:
+            if w.alive:
+                self._idle.put_nowait(w)
+            else:
+                cold.append(w)
+        for w in cold:
+            try:
+                await w.start()
+                # A session's first request to Proton pays a one-off setup cost (1.5-2 s);
+                # make a cheap one now so the user's first real action doesn't.
+                await w.run(
+                    self._argv(["filesystem", "info", P.section_root(P.MY_FILES)]),
+                    timeout=self.command_timeout,
+                )
+            except DriveError as e:
+                log.info("warm-up of %s failed: %s", w.name, e.kind)
+            finally:
+                self._idle.put_nowait(w)
+
     async def close(self) -> None:
         await asyncio.gather(*(w.close() for w in self._workers), return_exceptions=True)
 

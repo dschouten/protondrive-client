@@ -15,6 +15,9 @@ FOLDER_ICON = "pdc-folder"
 class NodeItem(GObject.Object):
     __gtype_name__ = "PdcNodeItem"
 
+    #: True while the file is being fetched to open it (drives the item spinner).
+    opening = GObject.Property(type=bool, default=False)
+
     def __init__(self, d: dict[str, Any]):
         super().__init__()
         self.uid: str = d.get("uid", "")

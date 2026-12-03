@@ -114,3 +114,23 @@ button.suggested-action:hover {
 button.suggested-action:active {
   background-color: color-mix(in srgb, var(--accent-bg-color) 85%, black);
 }
+
+/* Thin "waiting on Proton Drive" bar along the top of the file area. */
+progressbar.pdc-busybar > trough {
+  min-height: 3px;
+  background: transparent;
+  border-radius: 0;
+}
+
+progressbar.pdc-busybar > trough > progress {
+  min-height: 3px;
+  background-color: var(--accent-bg-color);
+  border-radius: 0;
+}
+
+/* Small spinner over an item that is being opened. */
+.pdc-item-spinner {
+  background-color: color-mix(in srgb, var(--window-bg-color) 85%, transparent);
+  border-radius: 999px;
+  padding: 2px;
+}

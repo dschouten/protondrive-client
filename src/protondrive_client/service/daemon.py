@@ -137,7 +137,10 @@ class DriveService:
         except DriveError as e:
             self._set_status(ERROR, e.message)
             return
-        await self._probe()
+        if await self._probe():
+            warm_up = getattr(self.backend, "warm_up", None)
+            if warm_up is not None:
+                asyncio.create_task(warm_up())
         self.edits.start()
         self.mirror.start()
 

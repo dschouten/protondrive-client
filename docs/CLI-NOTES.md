@@ -17,8 +17,10 @@ Running `proton-drive` with **no arguments** starts a REPL that keeps one sessio
   `TypeError: Unable to connect`) print a stack trace and **end the process**; it must be
   restarted.
 - `exit`/`quit` or EOF ends it (exit code 2).
-- Each command takes **~0.2–0.4 s** instead of 2–5 s for a fresh process; startup to the
-  first prompt is ~1.3 s. A full walk of ~50 folders took 53 s instead of 188 s.
+- Each command takes **~0.2–0.4 s** instead of 2–5 s for a fresh process. Startup to the
+  first prompt is only ~0.1 s, but **each session's first request to the server costs
+  ~1.5–2 s** (session and key setup), so the service warms idle sessions up with one cheap
+  `fs info /my-files` before the user needs them. A full walk of ~50 folders took 53 s instead of 188 s.
 - Results reflect remote changes immediately (listings query the server); changes made by
   other processes or devices show up on the next command.
 - Only transfer commands can prompt (conflict resolution), which would read the *next*
