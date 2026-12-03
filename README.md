@@ -4,6 +4,12 @@ An **unofficial** GNOME client for [Proton Drive](https://proton.me/drive) on Ub
 It is not made or endorsed by Proton AG. Built on Proton's official `proton-drive`
 command-line tool, which is bundled with the package.
 
+I wanted this because no official GUI client exists for Proton Drive, and when I needed to access a file locally, the "open browser or web app, navigate to the correct folder, right click "Save as ...", complete download, navigate to local download folder" was getting super annoying, and meant I was slowly building up an unstructured local mirror of my Proton Drive contents inside my `Downloads` directory. 
+
+The CLI from Proton is fairly limited, so this client does not provide all the functionality you would see in Google Drive or OneDrive clients, for example. 
+
+### What it offers:
+
 - **Browse** your Drive in a simple window in the style of GNOME Files: My files, Shared
   with me and Trash; grid and list views; search as you type.
 - **Manage files:** new folder, upload (button or drag and drop), download, rename, move,
@@ -119,12 +125,6 @@ deleted afterwards:
 vendor/proton-drive auth login   # once
 make test-integration
 ```
-
-## Documentation
-
-- [Architecture](docs/ARCHITECTURE.md)
-- [Implementation plan](docs/PLAN.md)
-- [Observed CLI behaviour](docs/CLI-NOTES.md)
 
 ## License
 
