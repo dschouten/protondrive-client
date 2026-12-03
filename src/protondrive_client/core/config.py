@@ -35,6 +35,8 @@ class Config:
     mirror_folders: list[str] = field(default_factory=list)
     quick_check_minutes: int = 5
     full_check_hours: int = 2
+    #: Folders re-listed per quick check (rolling), to catch same-size edits sooner.
+    sweep_folders: int = 10
     # UI
     header_tint: bool = True
     setup_done: bool = False

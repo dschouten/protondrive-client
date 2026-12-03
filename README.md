@@ -9,8 +9,9 @@ command-line tool, which is bundled with the package.
 - **Manage files:** new folder, upload (button or drag and drop), download, rename, move,
   move to Trash (with Undo), restore, delete permanently, empty Trash.
 - **Open and edit** any Drive file in its usual app; saved changes upload back as a new
-  revision. If the file changed on Drive meanwhile, your version is kept as a
-  "conflicted copy" so nothing is overwritten.
+  revision. If the file changed on Drive meanwhile, or another device saves moments after
+  you, your version is kept as a "conflicted copy" and you're told, so nothing is silently
+  overwritten.
 - **Mirror** chosen folders as read-only copies in `~/ProtonDrive`, so they're available in
   Files and in other apps' Open dialogs, and can be dragged out of the window.
 
@@ -56,9 +57,9 @@ change the location), which is added to the Files sidebar.
   a mirror file is changed locally anyway, the next check restores it.
 - Changes you make in the app reach the mirror within seconds.
 - Changes made elsewhere (web, phone, other computers) are picked up by a quick check every
-  5 minutes (new, deleted and resized files) and a full check every 2 hours (also renames,
-  moves and same-size edits), or immediately with **Sync Now**. Both intervals are
-  adjustable.
+  5 minutes (new, deleted and resized files; each quick check also rechecks the next 10
+  folders in turn, which catches same-size edits), and a full check every 2 hours (also
+  renames and moves), or immediately with **Sync Now**. Both intervals are adjustable.
 - A full check takes about a second per mirrored folder; Preferences shows the estimate for
   your selection. Mirroring very large trees makes checks slower.
 - Stopping mirroring a folder removes its local copy only; nothing on Drive changes.

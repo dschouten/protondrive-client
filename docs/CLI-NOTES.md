@@ -87,7 +87,11 @@ Running `proton-drive` with **no arguments** starts a REPL that keeps one sessio
   identical content is skipped automatically (`skippedItems: 1`).
 - Folder `modificationTime` does **not** change when children are added, changed or renamed,
   so it can't be used to skip unchanged subtrees.
-- `claimedModificationTime` preserves the uploader's local file mtime.
+- `claimedModificationTime` preserves the uploader's local file mtime to the millisecond,
+  and `claimedSize` the exact size; the client uses both to confirm a revision is its own,
+  because uploads return no revision ID.
+- There is **no conditional upload** (only-if-revision-is-X) and **no command to list a
+  file's past revisions**; `fs info` shows only the active revision.
 - The CLI tracks event IDs internally (`~/.local/share/proton-drive-cli/events.json`) but
   exposes no change feed.
 

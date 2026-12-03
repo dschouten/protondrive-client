@@ -147,7 +147,8 @@ roughly 4 s per folder, so checks are tiered:
 |---|---|---|
 | Made through protondrive-client | Known directly | Immediate |
 | Files added, deleted or resized elsewhere | `fs size` per mirrored folder every 5 min; a change in total size or item count triggers a full check of that folder | ≤ 5 min |
-| Renames, moves, same-size edits elsewhere | Parallel full walk on startup, on *Sync now* and every 2 h | ≤ 2 h |
+| Same-size edits elsewhere | Rolling sweep: each quick check whose totals are unchanged also re-lists the next 10 folders (shallow), so every folder is rechecked every ⌈folders ÷ 10⌉ quick checks | ≈ 5 min × ⌈folders ÷ 10⌉ |
+| Renames, moves elsewhere (and anything missed) | Full walk on startup, on *Sync now* and every 2 h | ≤ 2 h |
 
 - **Scope:** user-selected Drive folders mirrored into `~/ProtonDrive` (configurable). The
   settings page shows an estimated check time for the selection.
@@ -170,9 +171,30 @@ roughly 4 s per folder, so checks are tiered:
 ### Open/edit round-trip
 
 `OpenForEdit` downloads the file to `~/.cache/protondrive-client/edit/<id>/<name>`, records
-its revision, opens it in the default app and watches for saves. A few seconds after the last
-save it uploads a new revision. If the Drive revision changed meanwhile, the save is uploaded
-as `name (conflicted copy <date>)` and the user is notified. Idle edit copies are cleaned up.
+its revision, and the UI opens it in the default app. The copy is polled; a few seconds
+after the last save it is uploaded.
+
+**Overlapping writes.** Drive (through the CLI) has no conditional upload ("only if the
+revision is still X") and no way to list a file's past revisions, so the client uses an
+optimistic check plus verification:
+
+1. Everything local is prepared first; then the current revision is compared with the one
+   the copy started from, as the last step before the upload starts (on a warm session).
+2. If it changed, the save is uploaded as `name (conflicted copy <date>).ext` instead.
+3. Otherwise the save is uploaded as a new revision, and the file is read again: the current
+   revision must be ours (matching claimed size and original modification time, which the
+   CLI keeps to the millisecond; an identical-content save is skipped by the CLI and counts
+   as ours). If another device's save replaced it in that moment, ours is also saved as a
+   conflicted copy ("superseded").
+4. In both cases the user is notified, and later saves follow the conflicted copy.
+
+What remains: a save from another device landing in the seconds between step 1 and our
+upload committing (mostly the upload process's own start-up) becomes an older revision under
+ours. Nothing is lost (Drive keeps version history) but it isn't flagged. Closing this would
+need conditional uploads in Proton's CLI/SDK.
+
+Saves of the same file on one machine are serialised (one upload at a time, after the file
+has stopped changing for 3 s). Idle edit copies are cleaned up after a week.
 
 ## 3. UI: `protondrive-client`
 

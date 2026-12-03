@@ -1,3 +1,14 @@
+protondrive-client (0.1.2) resolute; urgency=medium
+
+  * Overlapping saves: check the Drive revision as the last step before
+    uploading, verify afterwards that the new revision is ours, and keep our
+    version as a conflicted copy (with a notification) if another device's
+    save replaced it.
+  * Mirror: each quick check also re-lists the next folders in turn, so
+    same-size edits from other devices appear within minutes, not hours.
+
+ -- Doug Schouten <3535149+dschouten@users.noreply.github.com>  Wed, 02 Dec 2026 21:30:00 -0700
+
 protondrive-client (0.1.1) resolute; urgency=medium
 
   * Immediate feedback when opening files: a spinner on the item, a thin

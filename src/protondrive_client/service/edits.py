@@ -194,45 +194,57 @@ class EditManager:
     # ---------------------------------------------------------------- upload
 
     async def upload(self, rec: EditRecord) -> str:
-        """Upload the local copy; returns "uploaded" or "conflict"."""
+        """Upload the local copy. Returns:
+
+        - "uploaded": saved as a new revision of the Drive file;
+        - "conflict": the Drive file changed since the copy was opened, so the save went to
+          a conflicted copy instead;
+        - "superseded": the save became a revision, but another device's save replaced it
+          before we could confirm it, so it was also saved as a conflicted copy.
+
+        Drive offers no conditional upload, so the revision check runs as late as possible
+        (right before the upload starts) and the result is verified afterwards.
+        """
         original_uid = rec.uid
         try:
             src = Path(rec.path)
             st = src.stat()
-            current = await self.backend.info(rec.location)
-            outcome = "uploaded"
-            name = rec.remote_name
-            if current.revision_uid != rec.base_revision:
-                name = conflicted_name(rec.remote_name)
-                outcome = "conflict"
+            # Prepare everything local first, so the check below is the last step before
+            # the upload starts.
             staging = Path(rec.path).parent / ".upload"
             if staging.exists():
                 shutil.rmtree(staging)
             staging.mkdir()
-            tmp = staging / name
+            tmp = staging / rec.remote_name
             shutil.copy2(src, tmp)
-            await self.backend.upload(
-                [str(tmp)],
-                rec.parent_location,
-                file_strategy="create-new-revision" if outcome == "uploaded" else "rename",
-            )
-            shutil.rmtree(staging, ignore_errors=True)
-            if outcome == "conflict":
-                # Follow the conflicted copy from now on.
-                for n in await self.backend.list(rec.parent_location):
-                    if n.name == name:
-                        self.records.pop(rec.uid, None)
-                        rec.uid, rec.remote_name = n.uid, name
-                        rec.location = n.location
-                        rec.base_revision = n.revision_uid
-                        break
-                for cb in self.on_notice:
-                    cb(
-                        f"“{rec.remote_name}” was saved as a conflicted copy",
-                        "The file changed on Drive while you were editing it.",
-                    )
+
+            current = await self.backend.info(rec.location)
+            if current.revision_uid != rec.base_revision:
+                original = rec.remote_name
+                await self._save_conflicted_copy(rec, src, staging)
+                outcome = "conflict"
+                self._notice(rec, original, "The file changed on Drive while you were editing it.")
             else:
-                rec.base_revision = (await self.backend.info(rec.location)).revision_uid
+                result = await self.backend.upload(
+                    [str(tmp)], rec.parent_location, file_strategy="create-new-revision"
+                )
+                after = await self.backend.info(rec.location)
+                if self._is_ours(after, st, result):
+                    rec.base_revision = after.revision_uid
+                    outcome = "uploaded"
+                else:
+                    # Another device's save landed right after ours and is now current. Ours
+                    # is in the version history; also keep it visible as a conflicted copy.
+                    original = rec.remote_name
+                    await self._save_conflicted_copy(rec, src, staging)
+                    outcome = "superseded"
+                    self._notice(
+                        rec,
+                        original,
+                        "Another device saved a change moments after yours. Its version is "
+                        "the current one; yours is kept as this copy.",
+                    )
+            shutil.rmtree(staging, ignore_errors=True)
             rec.synced_mtime, rec.synced_size = st.st_mtime, st.st_size
             rec.pending_since = 0.0
             rec.last_activity = time.time()
@@ -248,6 +260,41 @@ class EditManager:
         finally:
             self._uploading.discard(original_uid)
             self._uploading.discard(rec.uid)
+
+    @staticmethod
+    def _is_ours(node, st: os.stat_result, result) -> bool:
+        """Is the Drive file's current revision the one we just uploaded?
+
+        The CLI returns no revision ID for uploads, so compare what it records: the claimed
+        size and the original modification time (kept to the millisecond). If our content
+        was identical to the current revision, the CLI skips the upload: that's ours too.
+        """
+        if result is not None and result.transferred_items == 0 and result.skipped_items:
+            return True
+        return (
+            node.size == st.st_size
+            and node.mtime is not None
+            and abs(node.mtime - st.st_mtime) < 0.002
+        )
+
+    async def _save_conflicted_copy(self, rec: EditRecord, src: Path, staging: Path) -> None:
+        """Upload the local copy as a conflicted copy and follow it from now on."""
+        name = conflicted_name(rec.remote_name)
+        tmp = staging / name
+        shutil.copy2(src, tmp)
+        await self.backend.upload([str(tmp)], rec.parent_location, file_strategy="rename")
+        for n in await self.backend.list(rec.parent_location):
+            if n.name == name:
+                self.records.pop(rec.uid, None)
+                rec.uid, rec.remote_name = n.uid, name
+                rec.location = n.location
+                rec.base_revision = n.revision_uid
+                break
+
+    def _notice(self, rec: EditRecord, original: str, body: str) -> None:
+        title = f"Your copy of “{original}” was saved as “{rec.remote_name}”"
+        for cb in self.on_notice:
+            cb(title, body)
 
     # ---------------------------------------------------------------- cleanup
 

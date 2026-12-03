@@ -52,6 +52,7 @@ class MirrorController:
         self.status: dict[str, Any] = {"state": "off", "message": "", "last_sync": 0.0}
         self.on_status: list[Callable[[dict], None]] = []
         self._last_quick: dict[str, float] = {}
+        self._sweep_cursor: dict[str, int] = {}
         self._pending_partial: dict[str, set[str]] = {}
         self._partial_timer: asyncio.TimerHandle | None = None
         self._task: asyncio.Task | None = None
@@ -138,6 +139,11 @@ class MirrorController:
             if await self.svc._call(self.engine.quick_changed(root)):
                 log.info("mirror quick check: %s changed", root)
                 self.walk(root)
+                return
+            # Totals unchanged; edits that keep the same size don't show in them. Re-list the
+            # next few folders in turn, so every folder is rechecked every few quick checks.
+            for uid in self._next_sweep(root):
+                await self.svc._call(self.engine.walk(root, uid, recursive=False))
 
         return self.svc.queue.submit(
             "mirror-check",
@@ -146,6 +152,20 @@ class MirrorController:
             key=f"mirror-check:{root}",
             title="Checking mirror",
         )
+
+    def _next_sweep(self, root: str) -> list[str]:
+        """The next ``sweep_folders`` folders of ``root`` in a rolling order."""
+        info = self.engine.state.root(root)
+        folders = sorted(
+            (e.rel_path, u) for u, e in self.engine.state.entries(root).items() if e.is_folder
+        )
+        uids = ([info.uid] if info and info.uid else []) + [u for _, u in folders]
+        if not uids:
+            return []
+        n = min(max(1, self.svc.config.sweep_folders), len(uids))
+        start = self._sweep_cursor.get(root, 0) % len(uids)
+        self._sweep_cursor[root] = (start + n) % len(uids)
+        return [uids[(start + i) % len(uids)] for i in range(n)]
 
     def sync_now(self) -> list[Job]:
         return [self.walk(r) for r in self.roots]

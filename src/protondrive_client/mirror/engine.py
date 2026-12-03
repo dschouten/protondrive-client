@@ -187,11 +187,20 @@ class MirrorEngine:
         root_location: str,
         start_uid: str | None = None,
         progress: Callable[[float | None, str], None] | None = None,
+        recursive: bool = True,
     ) -> WalkResult:
-        async with self._lock:
-            return await self._walk(root_location, start_uid, progress or (lambda f, d: None))
+        """Make the local copy of a subtree match Drive.
 
-    async def _walk(self, root_location, start_uid, progress) -> WalkResult:
+        ``recursive=False`` re-lists only the start folder (plus any *new* subfolders it
+        finds); existing subfolders are left alone. Used for the rolling sweep that catches
+        same-size edits between full checks.
+        """
+        async with self._lock:
+            return await self._walk(
+                root_location, start_uid, progress or (lambda f, d: None), recursive
+            )
+
+    async def _walk(self, root_location, start_uid, progress, recursive=True) -> WalkResult:
         result = WalkResult()
         root_node, root_name = await self.root_info(root_location)
         info = self.state.root(root_location) or RootInfo(
@@ -213,7 +222,7 @@ class MirrorEngine:
             start_rel, start_loc = start.rel_path, self._loc(root_location, start_uid)
         else:
             start_uid, start_rel, start_loc = root_node.uid, root_name, root_location
-        full = start_uid == root_node.uid
+        full = recursive and start_uid == root_node.uid
 
         # ---- list the remote subtree
         progress(None, "Checking for changes")
@@ -247,7 +256,7 @@ class MirrorEngine:
                     n.mtime,
                     n.name,
                 )
-                if n.is_folder:
+                if n.is_folder and (recursive or n.uid not in state):
                     queue.append((n.uid, child_loc, child_rel))
 
         def in_subtree(rel: str) -> bool:
@@ -283,14 +292,37 @@ class MirrorEngine:
                     os.rename(mv_dir / u, dest)
                     result.moved += 1
             # Descendants of moved folders moved with them; refresh their recorded paths.
+            moved_dirs = {
+                state[u].rel_path: remote[u].rel_path for u in reloc if remote[u].is_folder
+            }
             state = _apply_paths(state, remote)
+            # Descendants that weren't listed (shallow or partial walks) keep stale paths
+            # unless rewritten here.
+            rewritten: set[str] = set()
+            for old, new in sorted(moved_dirs.items(), key=lambda kv: -len(kv[0])):
+                for u, e in state.items():
+                    if u not in remote and u not in rewritten and e.rel_path.startswith(old + "/"):
+                        e.rel_path = new + e.rel_path[len(old) :]
+                        rewritten.add(u)
 
             # ---- deletions (inside the walked subtree only)
-            gone = [
-                u
-                for u, e in state.items()
-                if u not in remote and in_subtree(e.rel_path) and e.rel_path != start_rel
-            ]
+            if recursive:
+                gone = [
+                    u
+                    for u, e in state.items()
+                    if u not in remote and in_subtree(e.rel_path) and e.rel_path != start_rel
+                ]
+            else:
+                # Only direct children were listed: an unlisted grandchild isn't "gone".
+                direct = [
+                    u for u, e in state.items() if u not in remote and e.parent_uid == start_uid
+                ]
+                prefixes = tuple(state[u].rel_path + "/" for u in direct)
+                gone = direct + [
+                    u
+                    for u, e in state.items()
+                    if u not in direct and prefixes and e.rel_path.startswith(prefixes)
+                ]
             for u in sorted(gone, key=lambda u: state[u].rel_path.count("/"), reverse=True):
                 self._rmtree(self.abs(state[u].rel_path))
                 result.removed += 1
@@ -358,6 +390,7 @@ class MirrorEngine:
                             e.local_mtime,
                         )
                     )
+            new_entries += [state[u] for u in rewritten if u in state]
             self.state.put_many(new_entries)
             with contextlib.suppress(OSError):
                 shutil.rmtree(self.staging)

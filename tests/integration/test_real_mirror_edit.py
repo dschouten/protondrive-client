@@ -102,6 +102,10 @@ def test_edit_round_trip_against_real_drive(tmp_path):
             after = await b.info(doc.location)
             assert after.revision_uid != doc.revision_uid and after.uid == doc.uid
 
+            # Saving again without changing the content is not mistaken for a conflict
+            os.utime(path, (time.time() + 60, time.time() + 60))
+            assert await em.upload(em.records[doc.uid]) == "uploaded"
+
             # Change on Drive meanwhile -> conflicted copy
             (up / "doc.txt").write_text("v3 from elsewhere")
             await b.upload([up / "doc.txt"], folder.location, file_strategy="create-new-revision")
@@ -111,6 +115,47 @@ def test_edit_round_trip_against_real_drive(tmp_path):
             assert names[0].startswith("doc (conflicted copy ")
             assert "doc.txt" in names and len(names) == 2
         finally:
+            await _cleanup(b, name)
+            await b.close()
+
+    run(main())
+
+
+def test_save_superseded_by_another_device_against_real_drive(tmp_path):
+    """Another device's upload lands right after ours: detected and kept as conflicted copy."""
+    name = f"protondrive-client-race-it-{int(time.time())}"
+    up = tmp_path / "up"
+    up.mkdir()
+    (up / "race.txt").write_text("v1")
+    other = tmp_path / "other"
+    other.mkdir()
+
+    async def main():
+        b = ProtonCliBackend()
+        try:
+            folder = await b.mkdir("/my-files", name)
+            await b.upload([up / "race.txt"], folder.location)
+            doc = (await b.list(folder.location))[0]
+            em = EditManager(b, tmp_path / "edit")
+            path = Path(await em.open(doc.location))
+            real_upload = b.upload
+
+            async def upload_then_other_device(*a, **k):
+                result = await real_upload(*a, **k)
+                if k.get("file_strategy") == "create-new-revision" and "race.txt" in str(a[0]):
+                    (other / "race.txt").write_text("from the other device, longer")
+                    await real_upload(
+                        [other / "race.txt"], folder.location, file_strategy="create-new-revision"
+                    )
+                return result
+
+            b.upload = upload_then_other_device
+            path.write_text("mine")
+            assert await em.upload(em.records[doc.uid]) == "superseded"
+            names = sorted(n.name for n in await b.list(folder.location))
+            assert "race.txt" in names and any("conflicted copy" in n for n in names)
+        finally:
+            b.upload = real_upload
             await _cleanup(b, name)
             await b.close()
 
