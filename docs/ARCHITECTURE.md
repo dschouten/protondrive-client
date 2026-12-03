@@ -147,7 +147,7 @@ roughly 4 s per folder, so checks are tiered:
 |---|---|---|
 | Made through protondrive-client | Known directly | Immediate |
 | Files added, deleted or resized elsewhere | `fs size` per mirrored folder every 5 min; a change in total size or item count triggers a full check of that folder | ≤ 5 min |
-| Same-size edits elsewhere | Rolling sweep: each quick check whose totals are unchanged also re-lists the next 10 folders (shallow), so every folder is rechecked every ⌈folders ÷ 10⌉ quick checks | ≈ 5 min × ⌈folders ÷ 10⌉ |
+| Same-size edits elsewhere | Rolling sweep: each quick check whose totals are unchanged also re-lists the next 10 folders (shallow; configurable in Preferences), so every folder is rechecked every ⌈folders ÷ 10⌉ quick checks | ≈ 5 min × ⌈folders ÷ 10⌉ |
 | Renames, moves elsewhere (and anything missed) | Full walk on startup, on *Sync now* and every 2 h | ≤ 2 h |
 
 - **Scope:** user-selected Drive folders mirrored into `~/ProtonDrive` (configurable). The

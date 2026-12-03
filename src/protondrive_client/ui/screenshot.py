@@ -82,6 +82,7 @@ def schedule_screenshot(win, prefix: str) -> None:
         "closedialog": lambda: _close_dialogs(win),
         "openfile": lambda: _open_first_file(win),
         "wait": lambda: None,
+        "prefsdown": lambda: _scroll_prefs_down(win),
         "trashsel": lambda: (win.selection.select_item(2, True), win.actions.trash()),
         "newfolder": lambda: win.actions.start("Mkdir", (win.location, "Projects"), "(ss)"),
     }
@@ -144,3 +145,16 @@ def _open_first_file(win) -> None:
         if not item.is_folder:
             win.actions.activate_item(item)
             return
+
+
+def _scroll_prefs_down(win) -> None:
+    dialog = win.get_visible_dialog()
+    if dialog is None:
+        return
+    page = dialog.get_visible_page()
+    sw = page.get_first_child() if page else None
+    while sw is not None and not isinstance(sw, Gtk.ScrolledWindow):
+        sw = sw.get_first_child()
+    if sw is not None:
+        adj = sw.get_vadjustment()
+        adj.set_value(adj.get_upper())

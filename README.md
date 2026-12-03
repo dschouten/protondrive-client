@@ -59,7 +59,9 @@ change the location), which is added to the Files sidebar.
 - Changes made elsewhere (web, phone, other computers) are picked up by a quick check every
   5 minutes (new, deleted and resized files; each quick check also rechecks the next 10
   folders in turn, which catches same-size edits), and a full check every 2 hours (also
-  renames and moves), or immediately with **Sync Now**. Both intervals are adjustable.
+  renames and moves), or immediately with **Sync Now**. The intervals and the number of
+  folders rechecked per quick check are adjustable under **Preferences → Mirror**, which
+  also shows how often each folder ends up being rechecked.
 - A full check takes about a second per mirrored folder; Preferences shows the estimate for
   your selection. Mirroring very large trees makes checks slower.
 - Stopping mirroring a folder removes its local copy only; nothing on Drive changes.

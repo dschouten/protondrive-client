@@ -98,9 +98,13 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.quick_row.set_subtitle("Minutes. Finds new, deleted and resized files.")
         self.quick_row.connect("notify::value", self._on_spin, "quick_check_minutes")
         g.add(self.quick_row)
+        self.sweep_row = Adw.SpinRow.new_with_range(1, 100, 1)
+        self.sweep_row.set_title("Folders rechecked per quick check")
+        self.sweep_row.connect("notify::value", self._on_spin, "sweep_folders")
+        g.add(self.sweep_row)
         self.full_row = Adw.SpinRow.new_with_range(1, 48, 1)
         self.full_row.set_title("Full check every")
-        self.full_row.set_subtitle("Hours. Also finds renames, moves and same-size edits.")
+        self.full_row.set_subtitle("Hours. Also finds renames and moves.")
         self.full_row.connect("notify::value", self._on_spin, "full_check_hours")
         g.add(self.full_row)
         page.add(g)
@@ -151,14 +155,17 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self._loading = True
         self.quick_row.set_value(cfg.get("quick_check_minutes", 5))
         self.full_row.set_value(cfg.get("full_check_hours", 2))
+        self.sweep_row.set_value(cfg.get("sweep_folders", 10))
         self.transfers_row.set_value(cfg.get("max_transfers", 2))
         self.location_row.set_subtitle(
             GLib.markup_escape_text(cfg.get("mirror_dir", "~/ProtonDrive"))
         )
         self._loading = False
+        self._update_sweep_hint()
 
     def _on_mirror(self, st: dict):
         self.mirror = st
+        self._update_sweep_hint()
         for row in self.folder_rows:
             self.folders_group.remove(row)
         self.folder_rows = []
@@ -214,7 +221,30 @@ class PreferencesDialog(Adw.PreferencesDialog):
 
     # ================================================================ actions
 
+    def _update_sweep_hint(self) -> None:
+        """Explain the sweep setting in terms of this mirror: how often each folder is seen."""
+        base = "Rechecks folders in turn, which catches edits that keep the same size."
+        roots = self.mirror.get("roots", [])
+        folders = self.mirror.get("folders", 0) + len(roots)
+        sweep = int(self.sweep_row.get_value()) or 1
+        quick = int(self.quick_row.get_value()) or 1
+        if not roots or not folders:
+            self.sweep_row.set_subtitle(base)
+            return
+        rounds = -(-folders // sweep)  # ceiling division
+        every = rounds * quick
+        when = (
+            f"{every} minute{'s' if every != 1 else ''}"
+            if every < 120
+            else f"{round(every / 60, 1):g} hours"
+        )
+        self.sweep_row.set_subtitle(
+            f"{base} With {folders} folders, each is rechecked about every {when}."
+        )
+
     def _on_spin(self, row, _pspec, key):
+        if key in ("sweep_folders", "quick_check_minutes"):
+            self._update_sweep_hint()
         if self._loading:
             return
         value = int(row.get_value())

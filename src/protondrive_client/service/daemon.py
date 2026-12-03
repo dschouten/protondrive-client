@@ -43,6 +43,7 @@ CONFIG_KEYS = (
     "mirror_dir",
     "mirror_folders",
     "quick_check_minutes",
+    "sweep_folders",
     "full_check_hours",
     "max_transfers",
     "setup_done",

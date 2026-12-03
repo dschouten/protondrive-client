@@ -212,3 +212,16 @@ def test_open_for_edit_job_returns_path(tmp_path):
         await svc.stop()
 
     run(main())
+
+
+def test_sweep_setting_is_exposed_and_validated(tmp_path):
+    async def main():
+        svc = await make_service(tmp_path, FakeBackend())
+        assert svc.get_config()["sweep_folders"] == 10
+        assert svc.set_config({"sweep_folders": 25})["sweep_folders"] == 25
+        assert load_config(tmp_path / "config.toml").sweep_folders == 25
+        with pytest.raises(ValueError):
+            svc.set_config({"sweep_folders": 0})
+        await svc.stop()
+
+    run(main())
