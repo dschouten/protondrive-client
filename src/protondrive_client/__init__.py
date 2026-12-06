@@ -9,4 +9,4 @@ DBUS_NAME = APP_ID + ".Daemon"
 DBUS_PATH = "/" + DBUS_NAME.replace(".", "/")
 DBUS_IFACE = DBUS_NAME
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"

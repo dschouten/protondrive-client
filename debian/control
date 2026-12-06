@@ -9,6 +9,9 @@ Build-Depends: debhelper-compat (= 13),
                appstream
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
+Homepage: https://github.com/dschouten/protondrive-client
+Vcs-Browser: https://github.com/dschouten/protondrive-client
+Vcs-Git: https://github.com/dschouten/protondrive-client.git
 
 Package: protondrive-client
 Architecture: amd64

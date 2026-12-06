@@ -1,3 +1,10 @@
+protondrive-client (0.1.4) resolute; urgency=medium
+
+  * Add the project homepage (GitHub) to the package and AppStream metadata.
+  * Maintainer contact is now the GitHub no-reply address.
+
+ -- Doug Schouten <3535149+dschouten@users.noreply.github.com>  Sat, 05 Dec 2026 12:00:00 -0700
+
 protondrive-client (0.1.3) resolute; urgency=medium
 
   * Preferences: the number of folders rechecked per quick check is now a

@@ -28,8 +28,7 @@ override_dh_auto_build:
 	sed 's|@SYNCD@|/usr/bin/protondrive-syncd|' \
 	  data/systemd/protondrive-syncd.service.in > $(GEN)/protondrive-syncd.service
 	desktop-file-validate data/$(APPID).desktop
-	# No public homepage yet; add <url type="homepage"> and drop the override once there is one.
-	appstreamcli validate --no-net --explain --override=url-homepage-missing=info \
+	appstreamcli validate --no-net --explain \
 	  data/$(APPID).metainfo.xml
 
 # Unit tests need pytest and a display; run them with `make test` in the source tree.
